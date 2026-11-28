@@ -2,7 +2,7 @@
 
 ![version](https://img.shields.io/github/v/release/mstras/pocket-sync?label=version) ![image](https://img.shields.io/badge/image-ghcr.io%2Fmstras%2Fpocket--sync-blue) ![license](https://img.shields.io/badge/license-MIT-green)
 
-Mirrors Pocket AI recordings to homeserv: audio, Pocket's transcript, summaries and action items, plus the raw JSON. It includes **Pocket Library**, a web page for browsing, searching and playing recordings on desktop and phone. It supports **multiple users**: each person signs in with their own account, connects their own Pocket, and sees only their own recordings.
+Mirrors Pocket AI recordings to your own server: audio, Pocket's transcript, summaries and action items, plus the raw JSON. It includes **Pocket Library**, a web page for browsing, searching and playing recordings on desktop and phone. It supports **multiple users**: each person signs in with their own account, connects their own Pocket, and sees only their own recordings.
 
 ![Desktop — transcript view](docs/mockups/desktop-transcript-light.png)
 
@@ -73,21 +73,21 @@ Taken from the real v1.0.0 page running against sample data (headless Chrome, de
 ```
 data/
   users/
-    michael/
+    alice/
       recordings/2026/2026-11-27_Team-sync_ab12cd34/
         audio.m4a  transcript.md  transcript.gemini.md  summary.md  recording.json
       deleted/              # recordings deleted in Pocket get moved here, never removed
-    sarah/ …
+    bob/ …
   removed-users/            # files of users an admin removed
   state.db                  # users, sessions secret, sync state
 ```
 
 ## Setup
 
-1. Make the folders: `mkdir -p /mnt/two/Containers/pocket-sync/data`
-2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in `/mnt/two/Containers/pocket-sync/`. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Deploy the stack in Dockhand (or run `docker compose up -d`). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.0.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
-4. Point your reverse proxy at port 8095, e.g. `https://pocket.strasserco.com`.
+1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
+2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.0.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
+4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync.
 
 ### Image tags and upgrading

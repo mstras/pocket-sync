@@ -12,6 +12,6 @@ services:
     ports:
       - "8095:8080"   # web page + webhook; put your reverse proxy in front
     volumes:
-      - /mnt/two/Containers/pocket-sync/data:/data
+      - ./data:/data   # or an absolute path, e.g. /srv/pocket-sync/data:/data
       # Optional: hand audio to Speakr by pointing INBOX_DIR at a mounted folder
-      # - /mnt/two/Containers/speakr/auto-process:/inbox
+      # - /path/to/speakr/auto-process:/inbox
