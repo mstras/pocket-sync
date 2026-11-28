@@ -480,7 +480,7 @@ async function renderSettings(){
     <div class="err-line" id="uErr"></div>
     <div class="rowbtns"><button class="btn ghost" id="addUser">Add user</button></div>
   </section>`;
-  html += `<section class="sec"><form method="post" action="/logout"><span class="status" style="margin-right:12px">Signed in as ${esc(m.username)}${m.is_admin?" · admin":""}</span><button class="btn ghost" type="submit">Sign out</button></form></section>`;
+  html += `<section class="sec"><form method="post" action="/logout"><span class="status" style="margin-right:12px">Signed in as ${esc(m.username)}${m.is_admin?" · admin":""}</span><button class="btn ghost" type="submit">Sign out</button></form><p class="help" style="margin:14px 0 0">pocket-sync v${esc(m.version)} · <a href="https://github.com/mstras/pocket-sync" style="color:inherit">GitHub</a></p></section>`;
   $("#setBody").innerHTML = html;
 
   $("#copyHook").onclick = async () => { try { await navigator.clipboard.writeText(m.webhook_url); toast("Webhook URL copied"); } catch { toast("Select the URL and copy it"); } };

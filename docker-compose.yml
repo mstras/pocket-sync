@@ -1,7 +1,9 @@
 services:
   pocket-sync:
-    build: .
-    image: pocket-sync:latest
+    # Prebuilt image from GitHub Actions. Pin a version; bump it to upgrade.
+    image: ghcr.io/mstras/pocket-sync:1.0.0
+    # To build from this repo instead, comment out "image" above and uncomment:
+    # build: .
     container_name: pocket-sync
     restart: unless-stopped
     env_file: .env
@@ -11,5 +13,5 @@ services:
       - "8095:8080"   # web page + webhook; put your reverse proxy in front
     volumes:
       - /mnt/two/Containers/pocket-sync/data:/data
-      # Optional: hand audio to Speakr later by pointing INBOX_DIR at a mounted folder
+      # Optional: hand audio to Speakr by pointing INBOX_DIR at a mounted folder
       # - /mnt/two/Containers/speakr/auto-process:/inbox

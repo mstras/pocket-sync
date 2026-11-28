@@ -30,6 +30,7 @@ import httpx
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
+from . import __version__
 from .render import (find_audio, folder_for, gemini_transcribe_sync, render_summaries,
                      render_transcript, segments, write_text)
 
@@ -424,6 +425,7 @@ def build_index():
     for u in all_users():
         for f in rec_root(u).glob("*/*/recording.json"):
             index_folder(u["id"], f.parent)
+    log.info("pocket-sync %s", __version__)
     log.info("indexed %s local recordings across %s users", len(INDEX), len(all_users()))
 
 
@@ -510,7 +512,7 @@ async def lifespan(_: FastAPI):
     await client.aclose()
 
 
-app = FastAPI(title="pocket-sync", lifespan=lifespan)
+app = FastAPI(title="pocket-sync", version=__version__, lifespan=lifespan)
 background: set[asyncio.Task] = set()
 
 
@@ -615,7 +617,7 @@ async def icon():
 
 @app.get("/healthz")
 async def healthz():
-    return {"ok": True, "users": len(all_users()), "recordings": len(INDEX)}
+    return {"ok": True, "version": __version__, "users": len(all_users()), "recordings": len(INDEX)}
 
 # ---------------------------------------------------------------- account api
 @app.get("/api/me")
@@ -625,7 +627,7 @@ async def api_me(request: Request):
     proto = request.headers.get("x-forwarded-proto")
     if proto:
         base = re.sub(r"^https?", proto, base)
-    return {**user_public(u), "webhook_url": f"{base}/webhook", "gemini_available": bool(GEMINI_API_KEY),
+    return {**user_public(u), "version": __version__, "webhook_url": f"{base}/webhook", "gemini_available": bool(GEMINI_API_KEY),
             "last_poll": poll_status.get(u["id"])}
 
 

@@ -1,5 +1,11 @@
 FROM python:3.12-slim
 
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="pocket-sync" \
+      org.opencontainers.image.description="Self-hosted mirror and web library for Pocket AI recordings" \
+      org.opencontainers.image.source="https://github.com/mstras/pocket-sync" \
+      org.opencontainers.image.version="${VERSION}"
+
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
 COPY requirements.txt .

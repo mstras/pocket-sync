@@ -1,5 +1,7 @@
 # pocket-sync
 
+![version](https://img.shields.io/github/v/release/mstras/pocket-sync?label=version) ![image](https://img.shields.io/badge/image-ghcr.io%2Fmstras%2Fpocket--sync-blue)
+
 Mirrors Pocket AI recordings to homeserv: audio, Pocket's transcript, summaries and action items, plus the raw JSON. It includes **Pocket Library**, a web page for browsing, searching and playing recordings on desktop and phone. It supports **multiple users**: each person signs in with their own account, connects their own Pocket, and sees only their own recordings.
 
 ![Desktop — transcript view](docs/mockups/desktop-transcript-light.png)
@@ -10,7 +12,43 @@ Mirrors Pocket AI recordings to homeserv: audio, Pocket's transcript, summaries 
   <img src="docs/mockups/phone-settings-light.png" width="250" alt="Phone — settings">
 </p>
 
-All the screenshots are in [`docs/mockups/`](docs/mockups). They're taken from the real page running against sample data: desktop and phone, light and dark, plus the search results, login, settings, users and "connect your Pocket" screens.
+Every screen is shown under [Screenshots](#screenshots) below. They're taken from the real page running against sample data.
+
+## Screenshots
+
+Taken from the real v1.0.0 page running against sample data (headless Chrome, desktop at 1440×900 and phone at 390×844). The files are in [`docs/mockups/`](docs/mockups).
+
+### Desktop
+
+| Summary — light | Summary — dark |
+|---|---|
+| <img src="docs/mockups/desktop-summary-light.png" alt="Desktop summary, light"> | <img src="docs/mockups/desktop-summary-dark.png" alt="Desktop summary, dark"> |
+
+| Transcript (follows playback) | Search |
+|---|---|
+| <img src="docs/mockups/desktop-transcript-light.png" alt="Desktop transcript"> | <img src="docs/mockups/desktop-search-light.png" alt="Desktop search results"> |
+
+| Settings | Users (admin) |
+|---|---|
+| <img src="docs/mockups/desktop-settings-light.png" alt="Desktop settings"> | <img src="docs/mockups/desktop-users-light.png" alt="Desktop users admin"> |
+
+| Sign in |
+|---|
+| <img src="docs/mockups/desktop-login-light.png" alt="Desktop sign-in" width="720"> |
+
+### Phone
+
+| Library — light | Library — dark | Connect your Pocket |
+|---|---|---|
+| <img src="docs/mockups/phone-library-light.png" alt="Phone library, light" width="260"> | <img src="docs/mockups/phone-library-dark.png" alt="Phone library, dark" width="260"> | <img src="docs/mockups/phone-connect-light.png" alt="Phone connect prompt" width="260"> |
+
+| Summary — light | Summary — dark | Transcript — light | Transcript — dark |
+|---|---|---|---|
+| <img src="docs/mockups/phone-summary-light.png" alt="Phone summary, light" width="200"> | <img src="docs/mockups/phone-summary-dark.png" alt="Phone summary, dark" width="200"> | <img src="docs/mockups/phone-transcript-light.png" alt="Phone transcript, light" width="200"> | <img src="docs/mockups/phone-transcript-dark.png" alt="Phone transcript, dark" width="200"> |
+
+| Settings — light | Settings — dark | Users (admin) |
+|---|---|---|
+| <img src="docs/mockups/phone-settings-light.png" alt="Phone settings, light" width="260"> | <img src="docs/mockups/phone-settings-dark.png" alt="Phone settings, dark" width="260"> | <img src="docs/mockups/phone-users-light.png" alt="Phone users admin" width="260"> |
 
 ## Users
 
@@ -46,11 +84,22 @@ data/
 
 ## Setup
 
-1. `git clone https://github.com/mstras/pocket-sync /mnt/two/Containers/pocket-sync`, then `mkdir -p /mnt/two/Containers/pocket-sync/data`.
-2. `cp .env.example .env`, then set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Deploy the stack in Dockhand (or run `docker compose up -d --build`).
+1. Make the folders: `mkdir -p /mnt/two/Containers/pocket-sync/data`
+2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in `/mnt/two/Containers/pocket-sync/`. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
+3. Deploy the stack in Dockhand (or run `docker compose up -d`). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.0.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.strasserco.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync.
+
+### Image tags and upgrading
+
+GitHub Actions builds `ghcr.io/mstras/pocket-sync` for amd64 and arm64:
+
+| Tag | Updated when |
+|---|---|
+| `1.0.0`, `1.0`, `1`, `latest` | a `v1.0.0`-style tag is pushed |
+| `edge` | every push to `main` |
+
+To upgrade, bump the tag in `docker-compose.yml` and redeploy. Changes are listed in [CHANGELOG.md](CHANGELOG.md). The running version is shown at the bottom of Settings and at `/healthz`.
 
 ### Upgrading from the single-user version
 
