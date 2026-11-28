@@ -24,3 +24,4 @@ First release.
 
 ### Deployment
 - Docker image published to `ghcr.io/mstras/pocket-sync` (amd64 + arm64) by GitHub Actions on every version tag.
+- Released under the MIT license.

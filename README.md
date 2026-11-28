@@ -1,6 +1,6 @@
 # pocket-sync
 
-![version](https://img.shields.io/github/v/release/mstras/pocket-sync?label=version) ![image](https://img.shields.io/badge/image-ghcr.io%2Fmstras%2Fpocket--sync-blue)
+![version](https://img.shields.io/github/v/release/mstras/pocket-sync?label=version) ![image](https://img.shields.io/badge/image-ghcr.io%2Fmstras%2Fpocket--sync-blue) ![license](https://img.shields.io/badge/license-MIT-green)
 
 Mirrors Pocket AI recordings to homeserv: audio, Pocket's transcript, summaries and action items, plus the raw JSON. It includes **Pocket Library**, a web page for browsing, searching and playing recordings on desktop and phone. It supports **multiple users**: each person signs in with their own account, connects their own Pocket, and sees only their own recordings.
 
@@ -131,3 +131,7 @@ Requests that change things only accept JSON bodies, and login is rate-limited (
 - Pocket API keys are stored in `state.db`. Keep the `data` folder private, and back it up like any other secret store.
 - Some details aren't in Pocket's docs: the audio format, the timestamp units, and the shape of the summary data. The code handles the likely variants and always writes the raw `recording.json`. If a summary comes out empty for real recordings, send me one `recording.json` and I'll adjust the parser.
 - If an audio file goes missing on disk, the next poll downloads it again.
+
+## License
+
+[MIT](LICENSE) © 2026 mstras. pocket-sync is an independent project and isn't affiliated with Pocket. It uses Pocket's public API under your own account and API key.
