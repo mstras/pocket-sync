@@ -1,74 +1,84 @@
 # pocket-sync
 
-Mirrors your Pocket AI recordings to homeserv: audio, Pocket's transcript, summaries and action items, plus the raw JSON. It includes **Pocket Library**, a web page for browsing, searching and playing your recordings, which works on desktop and phone. It can also make a second transcript with Gemini.
+Mirrors Pocket AI recordings to homeserv: audio, Pocket's transcript, summaries and action items, plus the raw JSON. It includes **Pocket Library**, a web page for browsing, searching and playing recordings on desktop and phone. It supports **multiple users**: each person signs in with their own account, connects their own Pocket, and sees only their own recordings.
 
 ![Desktop — transcript view](docs/mockups/desktop-transcript-light.png)
 
 <p>
   <img src="docs/mockups/phone-library-light.png" width="250" alt="Phone — library">
-  <img src="docs/mockups/phone-summary-light.png" width="250" alt="Phone — summary">
-  <img src="docs/mockups/phone-transcript-dark.png" width="250" alt="Phone — transcript, dark mode">
+  <img src="docs/mockups/phone-transcript-light.png" width="250" alt="Phone — transcript">
+  <img src="docs/mockups/phone-settings-light.png" width="250" alt="Phone — settings">
 </p>
 
-All the screenshots are in [`docs/mockups/`](docs/mockups). They're taken from the real page running against sample data: desktop and phone, light and dark, plus the search results and login screens.
+All the screenshots are in [`docs/mockups/`](docs/mockups). They're taken from the real page running against sample data: desktop and phone, light and dark, plus the search results, login, settings, users and "connect your Pocket" screens.
+
+## Users
+
+- **Accounts:** username and password, with passwords stored as scrypt hashes. Sessions last `SESSION_DAYS` (30 by default) in a signed HttpOnly cookie. Changing or resetting a password signs that user out everywhere else.
+- **Your own Pocket:** each user pastes their own Pocket API key under **Settings → Pocket connection**. pocket-sync checks the key with Pocket before saving it, then starts copying that user's history. The key is never shown again in full.
+- **One webhook URL for everyone:** each user adds `https://<your-host>/webhook` in their own Pocket app and saves the signing secret in Settings. Every Pocket webhook has its own secret, so the signature tells pocket-sync which user a delivery belongs to.
+- **Admins** (in **Settings → Users**) can add users, reset passwords, and make or remove admins. A removed user's files are moved to `data/removed-users/`, never deleted. Admins can't demote or delete themselves.
+- **Separate data:** every API call is scoped to the signed-in user. Opening another user's recording returns 404.
 
 ## Pocket Library (web page)
 
 - **Library:** recordings grouped by day, with full-text search across titles, transcripts, summaries, speakers and tags (press `/` to jump to the search box). Filter pills for tags and speakers.
-- **Recording view:** play the audio with ±15 s skips and 0.75–2× speed. The waveform is dimmed where nobody is talking. Then there are tabs:
+- **Recording view:** play the audio with ±15 s skips and 0.75–2× speed, then use the tabs:
   - **Summary:** Pocket's summary and action-item checklist.
-  - **Transcript:** Pocket's transcript with speaker colours. Click any timestamp to jump there; the current line is highlighted and follows playback.
-  - **Gemini:** the second transcript, when there is one. Its timestamps are clickable too.
-- **Actions:** re-sync one recording from Pocket, run Gemini on it, download the audio, or check Pocket for new recordings.
+  - **Transcript:** Pocket's transcript. Click a timestamp to jump there; the current line is highlighted and follows playback.
+  - **Gemini:** the second transcript, when there is one.
+- **Actions:** re-sync one recording, run Gemini on it, download the audio, or check Pocket for new recordings.
 - **Phone:** a full-screen list that opens into a recording view with the player pinned to the bottom. You can add it to your home screen and it opens like an app. Light and dark mode follow your system setting.
-- **Login:** set `UI_PASSWORD`. Sessions last `SESSION_DAYS` (30 by default) in an HttpOnly cookie. If your reverse proxy already handles login (Authelia, Authentik and so on), you can leave `UI_PASSWORD` empty.
 
 ## Layout on disk
 
 ```
 data/
-  recordings/2026/2026-11-27_Team-sync_ab12cd34/
-    audio.m4a             # original audio from Pocket's S3 link
-    transcript.md         # Pocket's transcript, grouped by speaker, with timestamps
-    transcript.gemini.md  # only when you run Gemini
-    summary.md            # summaries + action-item checklist
-    recording.json        # full API response
-  deleted/                # recordings deleted in Pocket get moved here, never removed
-  state.db
+  users/
+    michael/
+      recordings/2026/2026-11-27_Team-sync_ab12cd34/
+        audio.m4a  transcript.md  transcript.gemini.md  summary.md  recording.json
+      deleted/              # recordings deleted in Pocket get moved here, never removed
+    sarah/ …
+  removed-users/            # files of users an admin removed
+  state.db                  # users, sessions secret, sync state
 ```
 
 ## Setup
 
 1. `git clone https://github.com/mstras/pocket-sync /mnt/two/Containers/pocket-sync`, then `mkdir -p /mnt/two/Containers/pocket-sync/data`.
-2. `cp .env.example .env`, then add `POCKET_API_KEY` (created in the Pocket app) and `UI_PASSWORD`.
-3. Deploy the stack in Dockhand (or run `docker compose up -d --build`). On first start it backfills your whole history, then checks every 30 minutes.
+2. `cp .env.example .env`, then set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
+3. Deploy the stack in Dockhand (or run `docker compose up -d --build`).
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.strasserco.com`.
-5. Optional, for near-instant sync: in Pocket's integrations screen, add the webhook `https://pocket.strasserco.com/webhook`. Subscribe to `summary.completed`, `transcript.edited`, `speakers.labeled` and `recording.deleted`, and put the signing secret it shows you into `POCKET_WEBHOOK_SECRET`. Unsigned or wrongly signed deliveries are rejected.
+5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync.
+
+### Upgrading from the single-user version
+
+There's nothing to do by hand. On first start, the admin account is created from `ADMIN_USERNAME`/`UI_PASSWORD`/`POCKET_API_KEY`/`POCKET_WEBHOOK_SECRET`, and your existing `data/recordings` and `data/deleted` move into `data/users/<admin>/`. The login page now asks for a username as well as the password. After the first start, the env values above are only defaults; changes in Settings take precedence.
 
 ## Endpoints
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
 | `GET /` | session | Pocket Library web page |
-| `GET /api/recordings` | session | List and search (`q`, `tag`, `speaker`, `date_from`, `date_to`) |
+| `GET /api/recordings` | session | List and search your recordings (`q`, `tag`, `speaker`, `date_from`, `date_to`) |
 | `GET /api/recordings/{id}` | session | Detail: transcript segments, summary, Gemini transcript |
 | `GET /api/recordings/{id}/audio` | session | Audio stream (supports seeking) |
-| `POST /api/recordings/{id}/sync` | session | Re-sync one recording from Pocket |
-| `POST /api/recordings/{id}/gemini` | session | Run Gemini on one recording |
-| `POST /webhook` | HMAC | Pocket webhook receiver (duplicate deliveries ignored) |
-| `POST /sync[?full=true]` | session or `Bearer $ADMIN_TOKEN` | Re-check the last 7 days, or the whole history |
-| `GET /healthz` | none | Status and recording count |
+| `POST /api/recordings/{id}/sync` · `/gemini` | session | Re-sync one recording / run Gemini on it |
+| `GET /api/me` · `PUT/DELETE /api/me/pocket` · `POST /api/me/password` | session | Your account, Pocket connection and password |
+| `GET/POST /api/users` · `PATCH/DELETE /api/users/{id}` | admin | Manage users |
+| `POST /webhook` | HMAC | Pocket webhooks; the signature picks the user, duplicate deliveries are ignored |
+| `POST /sync[?full=true]` | admin session or `Bearer $ADMIN_TOKEN` | Sync every connected user |
+| `GET /healthz` | none | Status |
+
+Requests that change things only accept JSON bodies, and login is rate-limited (10 failures per IP per 10 minutes).
 
 ## Gemini re-transcription
 
-Set `GEMINI_API_KEY` to get the **Gemini** button on each recording. Set `TRANSCRIBE_WITH=gemini` as well to run it automatically on every new recording. Audio is uploaded to the Gemini Files API, transcribed with speaker labels, then deleted from Gemini. Pocket's own transcript is always kept, so you can compare the two. `GEMINI_MODEL` can be any current Gemini model that accepts audio.
-
-## Speakr (optional)
-
-Not needed. If you want it anyway, mount Speakr's auto-process folder into this container as `/inbox` and set `INBOX_DIR=/inbox`. Every newly downloaded audio file is then copied there.
+`GEMINI_API_KEY` is set once by the server owner and shared by all users. With it set, every recording gets a **Gemini** button. Set `TRANSCRIBE_WITH=gemini` as well to run it automatically on every new recording. Pocket's own transcript is always kept.
 
 ## Notes
 
+- Pocket API keys are stored in `state.db`. Keep the `data` folder private, and back it up like any other secret store.
 - Some details aren't in Pocket's docs: the audio format, the timestamp units, and the shape of the summary data. The code handles the likely variants and always writes the raw `recording.json`. If a summary comes out empty for real recordings, send me one `recording.json` and I'll adjust the parser.
-- Changing a title in Pocket renames the local folder on the next sync.
 - If an audio file goes missing on disk, the next poll downloads it again.

@@ -116,6 +116,51 @@ mark{background:var(--hl);color:inherit;border-radius:2px;padding:0 1px}
 .spin{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 
+
+/* ---------- account + settings */
+.me{width:32px;height:32px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);font:600 13px/1 var(--sans);text-transform:uppercase;flex:none}
+.connect{margin:18px 8px;padding:20px;border:1px dashed var(--line-2);border-radius:var(--r);text-align:center;color:var(--ink-2);font-size:14px}
+.connect b{display:block;color:var(--ink);font:500 18px/1.3 var(--serif);margin-bottom:6px}
+.btn{border:0;border-radius:8px;height:36px;padding:0 14px;background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:14px}
+.btn.ghost{background:none;border:1px solid var(--line-2);color:var(--ink)}
+.btn.danger{background:none;border:1px solid var(--line-2);color:var(--accent)}
+.btn:disabled{opacity:.5}
+.connect .btn{margin-top:12px}
+.scrim{position:fixed;inset:0;background:rgba(20,16,8,.38);z-index:20;display:none;align-items:center;justify-content:center;padding:24px}
+.scrim.on{display:flex}
+.sheet{background:var(--panel);border-radius:16px;width:100%;max-width:640px;max-height:min(86vh,900px);display:flex;flex-direction:column;box-shadow:0 30px 80px -20px rgba(0,0,0,.45);overflow:hidden}
+.sheet-h{display:flex;align-items:center;gap:12px;padding:18px 22px;border-bottom:1px solid var(--line)}
+.sheet-h h3{margin:0;font:500 22px/1.2 var(--serif);flex:1}
+.sheet-b{overflow:auto;padding:6px 22px 26px}
+.sec{padding:20px 0;border-bottom:1px solid var(--line)}
+.sec:last-child{border:0}
+.sec h4{margin:0 0 4px;font:600 12px/1 var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--ink-3)}
+.sec p.help{margin:6px 0 14px;color:var(--ink-2);font-size:13.5px}
+.status{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:500}
+.status i{width:8px;height:8px;border-radius:50%;background:var(--ink-3)}
+.status.ok i{background:#1f9d6b}
+.field{display:block;margin:10px 0}
+.field span{display:block;font-size:12.5px;color:var(--ink-2);margin-bottom:5px;font-weight:500}
+.field input[type=text],.field input[type=password]{width:100%;height:40px;border:1px solid var(--line-2);border-radius:8px;background:var(--bg);padding:0 12px;outline:0}
+.field input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.copy{display:flex;gap:8px;align-items:center;background:var(--bg);border:1px solid var(--line-2);border-radius:8px;padding:0 4px 0 12px;height:40px;font:13px var(--mono);color:var(--ink-2)}
+.copy code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.copy button{border:0;background:none;color:var(--accent);font:600 13px var(--sans);padding:6px 8px}
+.rowbtns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.check{display:flex;gap:8px;align-items:center;font-size:14px;margin:10px 0}
+.err-line{color:var(--accent);font-size:13px;margin-top:8px;min-height:1em}
+.users{list-style:none;margin:12px 0 0;padding:0}
+.users li{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.users .av{width:34px;height:34px;border-radius:50%;background:var(--chip);display:grid;place-items:center;font:600 13px var(--sans);text-transform:uppercase;flex:none}
+.users .nm{flex:1;min-width:0}
+.users .nm b{display:block;font-weight:600}
+.users .nm small{color:var(--ink-3);font-size:12.5px}
+.users .acts{display:flex;gap:6px}
+.users .acts button{height:30px;padding:0 10px;font-size:12.5px}
+.inline{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.inline[hidden]{display:none}
+.inline input{flex:1;min-width:140px;height:36px;border:1px solid var(--line-2);border-radius:8px;background:var(--bg);padding:0 10px;outline:0}
+
 /* ---------- phone */
 @media (max-width:820px){
   .app{grid-template-columns:minmax(0,1fr)}
@@ -142,6 +187,10 @@ mark{background:var(--hl);color:inherit;border-radius:2px;padding:0 1px}
   .player .bar{order:5;flex-basis:100%;height:26px}
   .player .bar canvas{height:26px}
   .time{min-width:0;margin-left:auto}
+  .scrim{padding:0;align-items:flex-end}
+  .sheet{max-width:none;max-height:92vh;border-radius:16px 16px 0 0}
+  .sheet-b{padding-bottom:calc(26px + env(safe-area-inset-bottom))}
+  .users .acts{flex-direction:column}
 }
 </style>
 </head>
@@ -154,6 +203,7 @@ mark{background:var(--hl);color:inherit;border-radius:2px;padding:0 1px}
       <button class="iconbtn" id="syncAll" title="Check Pocket for new recordings" aria-label="Sync">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg>
       </button>
+      <button class="me" id="meBtn" title="Settings" aria-label="Account settings"></button>
     </div>
     <div class="search"><label>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -165,6 +215,12 @@ mark{background:var(--hl);color:inherit;border-radius:2px;padding:0 1px}
   <main class="main" id="main">
     <div class="placeholder" id="ph"><div><div class="big">Pick a recording</div>Audio, transcript and summary are all stored on this server.</div></div>
   </main>
+</div>
+<div class="scrim" id="scrim" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="sheet">
+    <div class="sheet-h"><h3 id="setTitle">Settings</h3><button class="iconbtn" id="setClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="sheet-b" id="setBody"></div>
+  </div>
 </div>
 <div class="toast" id="toast"></div>
 <audio id="audio" preload="metadata"></audio>
@@ -202,7 +258,7 @@ function dayLabel(iso){
 async function loadList(){
   const p = new URLSearchParams({q:state.q, tag:state.tag, speaker:state.speaker});
   const d = await api("/api/recordings?"+p);
-  Object.assign(state, {list:d.recordings, tags:d.tags, speakers:d.speakers, gemini:d.gemini_available});
+  Object.assign(state, {list:d.recordings, tags:d.tags, speakers:d.speakers, gemini:d.gemini_available, connected:d.pocket_connected});
   $("#count").textContent = d.recordings.length === d.total ? d.total : d.recordings.length+"/"+d.total;
   renderFilters(); renderList();
 }
@@ -223,7 +279,9 @@ $("#filters").addEventListener("click", e => {
 });
 function renderList(){
   const L = $("#list");
-  if (!state.list.length) { L.innerHTML = `<div class="empty">${state.q||state.tag||state.speaker ? "Nothing matches." : "No recordings yet. The first sync runs a few seconds after the container starts."}</div>`; return; }
+  if (!state.list.length) {
+    if (!state.connected && !state.q) { L.innerHTML = `<div class="connect"><b>Connect your Pocket</b>Add your Pocket API key and your recordings will start copying to this server.<br><button class="btn" id="goConnect">Open settings</button></div>`; $("#goConnect").onclick = openSettings; return; }
+    L.innerHTML = `<div class="empty">${state.q||state.tag||state.speaker ? "Nothing matches." : "No recordings yet. New ones show up here a few minutes after they finish processing in Pocket."}</div>`; return; }
   let html="", last="";
   for (const r of state.list) {
     const g = dayLabel(r.recording_at); if (g!==last) { html += `<div class="group">${esc(g)}</div>`; last=g; }
@@ -377,6 +435,103 @@ addEventListener("keydown", e => { if (e.target.matches("input")) return;
 addEventListener("popstate", () => { const id = location.hash.slice(1);
   if (id) openRec(id,false); else { $("#app").classList.remove("detail"); audio.pause(); } });
 
+
+/* ---------------- account & settings */
+let ME = null;
+async function loadMe(){ ME = await api("/api/me"); $("#meBtn").textContent = ME.username.slice(0,2); }
+$("#meBtn").onclick = () => openSettings();
+$("#setClose").onclick = closeSettings;
+$("#scrim").addEventListener("click", e => { if (e.target.id==="scrim") closeSettings(); });
+addEventListener("keydown", e => { if (e.key==="Escape" && $("#scrim").classList.contains("on")) closeSettings(); });
+function closeSettings(){ $("#scrim").classList.remove("on"); }
+const jsonOpts = (method, body) => ({method, headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+const ago = iso => { if (!iso) return ""; const m = Math.round((Date.now()-new Date(iso))/60000); return m<1? "just now" : m<60? m+" min ago" : m<1440? Math.round(m/60)+" h ago" : Math.round(m/1440)+" d ago"; };
+
+async function openSettings(){
+  await loadMe(); $("#scrim").classList.add("on"); renderSettings();
+}
+async function renderSettings(){
+  const m = ME, lp = m.last_poll;
+  let html = `
+  <section class="sec">
+    <h4>Pocket connection</h4>
+    <div style="margin-top:10px" class="status ${m.pocket_connected?"ok":""}"><i></i>${m.pocket_connected ? `Connected · key ${esc(m.api_key_hint)}` : "Not connected"}</div>
+    ${lp ? `<p class="help">Last check ${esc(ago(lp.at))}: ${lp.ok ? `${lp.checked} recording${lp.checked===1?"":"s"} checked.` : `failed — ${esc(lp.error)}`}</p>` : `<p class="help">Create an API key in the Pocket app under Settings → API keys, then paste it here. Your recordings copy to this server and only you can see them.</p>`}
+    <label class="field"><span>${m.pocket_connected?"Replace API key":"Pocket API key"}</span><input type="password" id="fKey" placeholder="pk_…" autocomplete="off"></label>
+    <label class="field"><span>Webhook signing secret <em style="font-style:normal;color:var(--ink-3)">(optional, for instant sync)</em></span><input type="password" id="fSecret" placeholder="${m.webhook_secret_set?"Saved — type to replace":"Shown once when you create the webhook in Pocket"}" autocomplete="off"></label>
+    <div class="field"><span>Webhook URL to paste into Pocket</span><div class="copy"><code id="hookUrl">${esc(m.webhook_url)}</code><button id="copyHook">Copy</button></div></div>
+    <div class="err-line" id="pErr"></div>
+    <div class="rowbtns"><button class="btn" id="savePocket">Save</button>${m.pocket_connected?`<button class="btn danger" id="discPocket">Disconnect</button>`:""}</div>
+  </section>
+  <section class="sec">
+    <h4>Password</h4>
+    <label class="field"><span>Current password</span><input type="password" id="pwCur" autocomplete="current-password"></label>
+    <label class="field"><span>New password (8+ characters)</span><input type="password" id="pwNew" autocomplete="new-password"></label>
+    <div class="err-line" id="pwErr"></div>
+    <div class="rowbtns"><button class="btn ghost" id="savePw">Change password</button></div>
+  </section>`;
+  if (m.is_admin) html += `
+  <section class="sec">
+    <h4>Users</h4>
+    <p class="help">Each person signs in with their own account, connects their own Pocket, and sees only their own recordings.</p>
+    <ul class="users" id="userList"><li style="color:var(--ink-3)">Loading…</li></ul>
+    <div class="inline" style="margin-top:16px"><input id="nuName" placeholder="New username" autocapitalize="none" spellcheck="false"><input id="nuPw" type="password" placeholder="Temporary password"></div>
+    <label class="check"><input type="checkbox" id="nuAdmin"> Admin (can manage users)</label>
+    <div class="err-line" id="uErr"></div>
+    <div class="rowbtns"><button class="btn ghost" id="addUser">Add user</button></div>
+  </section>`;
+  html += `<section class="sec"><form method="post" action="/logout"><span class="status" style="margin-right:12px">Signed in as ${esc(m.username)}${m.is_admin?" · admin":""}</span><button class="btn ghost" type="submit">Sign out</button></form></section>`;
+  $("#setBody").innerHTML = html;
+
+  $("#copyHook").onclick = async () => { try { await navigator.clipboard.writeText(m.webhook_url); toast("Webhook URL copied"); } catch { toast("Select the URL and copy it"); } };
+  $("#savePocket").onclick = async e => {
+    const body = {}; const k=$("#fKey").value.trim(), s=$("#fSecret").value.trim();
+    if (k) body.api_key = k; if (s) body.webhook_secret = s;
+    if (!k && !s) { $("#pErr").textContent = "Nothing to save."; return; }
+    e.target.disabled = true; $("#pErr").textContent = k ? "Checking the key with Pocket…" : "";
+    try { await api("/api/me/pocket", jsonOpts("PUT", body)); toast(k ? "Connected — copying your recordings now" : "Saved"); await loadMe(); renderSettings(); setTimeout(loadList, 4000); }
+    catch(err){ $("#pErr").textContent = err.message; e.target.disabled = false; }
+  };
+  if ($("#discPocket")) $("#discPocket").onclick = async e => {
+    if (e.target.dataset.sure!=="1") { e.target.dataset.sure="1"; e.target.textContent="Tap again to disconnect"; return; }
+    await api("/api/me/pocket",{method:"DELETE"}); toast("Disconnected. Recordings already saved stay here."); await loadMe(); renderSettings(); loadList();
+  };
+  $("#savePw").onclick = async () => {
+    try { await api("/api/me/password", jsonOpts("POST",{current:$("#pwCur").value, new:$("#pwNew").value})); $("#pwCur").value=$("#pwNew").value=""; $("#pwErr").textContent=""; toast("Password changed. Other devices are signed out."); }
+    catch(err){ $("#pwErr").textContent = err.message; }
+  };
+  if (m.is_admin) { renderUsers();
+    $("#addUser").onclick = async () => {
+      try { await api("/api/users", jsonOpts("POST",{username:$("#nuName").value, password:$("#nuPw").value, is_admin:$("#nuAdmin").checked}));
+        toast(`Added ${$("#nuName").value.trim().toLowerCase()}`); $("#nuName").value=$("#nuPw").value=""; $("#nuAdmin").checked=false; $("#uErr").textContent=""; renderUsers(); }
+      catch(err){ $("#uErr").textContent = err.message; }
+    };
+  }
+}
+async function renderUsers(){
+  const users = await api("/api/users"), L = $("#userList");
+  L.innerHTML = users.map(u => `<li data-id="${u.id}">
+    <span class="av">${esc(u.username.slice(0,2))}</span>
+    <span class="nm"><b>${esc(u.username)}${u.is_admin?' <span class="badge">ADMIN</span>':''}${u.id===ME.id?' <span class="badge">YOU</span>':''}</b>
+      <small>${u.recordings} recording${u.recordings===1?"":"s"} · ${u.pocket_connected?"Pocket connected":"Pocket not connected"}</small>
+      <div class="inline" hidden><input type="password" placeholder="New password for ${esc(u.username)}"><button class="btn" data-a="setpw">Set</button></div></span>
+    ${u.id===ME.id? "" : `<span class="acts"><button class="btn ghost" data-a="pw">Reset password</button><button class="btn ghost" data-a="admin">${u.is_admin?"Remove admin":"Make admin"}</button><button class="btn danger" data-a="del">Remove</button></span>`}
+  </li>`).join("");
+  L.onclick = async e => {
+    const b = e.target.closest("button[data-a]"); if (!b) return; const li = b.closest("li"), id = li.dataset.id, u = users.find(x=>x.id==id);
+    try {
+      if (b.dataset.a==="pw") { const f = li.querySelector(".inline"); f.hidden = !f.hidden; f.querySelector("input").focus(); }
+      if (b.dataset.a==="setpw") { await api(`/api/users/${id}`, jsonOpts("PATCH",{password: li.querySelector(".inline input").value})); toast(`Password reset for ${u.username}`); renderUsers(); }
+      if (b.dataset.a==="admin") { await api(`/api/users/${id}`, jsonOpts("PATCH",{is_admin: !u.is_admin})); renderUsers(); }
+      if (b.dataset.a==="del") {
+        if (b.dataset.sure!=="1") { b.dataset.sure="1"; b.textContent="Tap again"; return; }
+        await api(`/api/users/${id}`,{method:"DELETE"}); toast(`Removed ${u.username}. Their files were kept in removed-users/.`); renderUsers();
+      }
+    } catch(err){ $("#uErr").textContent = err.message; }
+  };
+}
+
+loadMe();
 loadList().then(()=>{ const id=location.hash.slice(1); if (id) openRec(id,false); else if (matchMedia("(min-width:821px)").matches && state.list[0]) openRec(state.list[0].id,false); });
 setInterval(()=>{ if (document.visibilityState==="visible") loadList() }, 60000);
 </script>

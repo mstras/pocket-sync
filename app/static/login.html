@@ -26,10 +26,15 @@ button{width:100%;height:46px;margin-top:10px;border:0;border-radius:10px;backgr
   <div class="dot"></div>
   <h1>Pocket Library</h1>
   <p>Your recordings, stored on this server.</p>
-  <input type="password" name="password" placeholder="Password" autofocus autocomplete="current-password" required>
+  <input type="text" name="username" placeholder="Username" autofocus autocomplete="username" autocapitalize="none" spellcheck="false" required>
+  <input type="password" name="password" placeholder="Password" autocomplete="current-password" required style="margin-top:10px">
   <button type="submit">Sign in</button>
-  <div class="err" id="err">Wrong password.</div>
+  <div class="err" id="err">Wrong username or password.</div>
 </form>
-<script>if (location.search.includes("error")) document.getElementById("err").classList.add("on")</script>
+<script>
+const e=document.getElementById("err");
+if (location.search.includes("error=locked")) { e.textContent="Too many attempts. Try again in 10 minutes."; e.classList.add("on") }
+else if (location.search.includes("error")) e.classList.add("on");
+</script>
 </body>
 </html>

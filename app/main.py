@@ -1,12 +1,11 @@
-"""pocket-sync: mirror Pocket AI recordings (audio, transcript, summaries) to local disk.
+"""pocket-sync: mirror Pocket AI recordings to local disk, for one or more users.
+
+Each user links their own Pocket API key (and optionally a webhook secret) and gets
+their own library under DATA_DIR/users/<username>/.
 
 Triggers:
-  * Pocket webhooks (POST /webhook, HMAC-verified)  -> near-instant sync
-  * Periodic poll of /public/recordings              -> backfill + safety net
-
-Optional:
-  * Gemini re-transcription (TRANSCRIBE_WITH=gemini)
-  * Copy audio into an inbox folder (e.g. a Speakr auto-process folder)
+  * Pocket webhooks (POST /webhook, HMAC-verified; the signature identifies the user)
+  * Periodic poll of /public/recordings for every connected user
 """
 from __future__ import annotations
 
@@ -18,22 +17,24 @@ import logging
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import time
+from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+
+from .render import (find_audio, folder_for, gemini_transcribe_sync, render_summaries,
+                     render_transcript, segments, write_text)
 
 # ---------------------------------------------------------------- config
 API_BASE = os.getenv("POCKET_API_BASE", "https://public.heypocketai.com/api/v1").rstrip("/")
-API_KEY = os.environ.get("POCKET_API_KEY", "")
-WEBHOOK_SECRET = os.getenv("POCKET_WEBHOOK_SECRET", "")
-ALLOW_UNSIGNED = os.getenv("ALLOW_UNSIGNED_WEBHOOKS", "false").lower() == "true"
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 POLL_MINUTES = int(os.getenv("POLL_INTERVAL_MINUTES", "30"))
 BACKFILL_DAYS = int(os.getenv("BACKFILL_DAYS", "3650"))
@@ -41,43 +42,74 @@ DOWNLOAD_AUDIO = os.getenv("DOWNLOAD_AUDIO", "true").lower() == "true"
 TRANSCRIBE_WITH = os.getenv("TRANSCRIBE_WITH", "pocket").lower()  # pocket | gemini
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-INBOX_DIR = os.getenv("INBOX_DIR", "")  # e.g. Speakr auto-process folder
+INBOX_DIR = os.getenv("INBOX_DIR", "")
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
-UI_PASSWORD = os.getenv("UI_PASSWORD", "")
 SESSION_DAYS = int(os.getenv("SESSION_DAYS", "30"))
-STATIC_DIR = Path(__file__).parent / "static"
-MAX_TS_SKEW_MS = 5 * 60 * 1000
+ALLOW_UNSIGNED = os.getenv("ALLOW_UNSIGNED_WEBHOOKS", "false").lower() == "true"
+# Only used once, to create the first admin (and migrate a single-user install into it)
+BOOT_USER = os.getenv("ADMIN_USERNAME", "admin").lower()
+BOOT_PASSWORD = os.getenv("UI_PASSWORD", "")
+BOOT_API_KEY = os.getenv("POCKET_API_KEY", "")
+BOOT_WEBHOOK_SECRET = os.getenv("POCKET_WEBHOOK_SECRET", "")
 
-RECORDINGS_DIR = DATA_DIR / "recordings"
+STATIC_DIR = Path(__file__).parent / "static"
 DB_PATH = DATA_DIR / "state.db"
+USERS_DIR = DATA_DIR / "users"
+MAX_TS_SKEW_MS = 5 * 60 * 1000
+USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{1,31}$")
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("pocket-sync")
 
-# ---------------------------------------------------------------- state
+# ---------------------------------------------------------------- database
 def db() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
-    conn.execute("""CREATE TABLE IF NOT EXISTS recordings (
-        id TEXT PRIMARY KEY, updated_at TEXT, folder TEXT,
-        has_audio INTEGER DEFAULT 0, gemini_done INTEGER DEFAULT 0,
-        synced_at TEXT)""")
-    conn.execute("CREATE TABLE IF NOT EXISTS deliveries (key TEXT PRIMARY KEY, at TEXT)")
+    conn.row_factory = sqlite3.Row
     return conn
 
 
-def get_state(rec_id: str):
+def init_db():
     with db() as c:
-        return c.execute("SELECT updated_at, folder, has_audio, gemini_done FROM recordings WHERE id=?",
-                         (rec_id,)).fetchone()
+        c.execute("""CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL,
+            pw_hash TEXT NOT NULL, is_admin INTEGER DEFAULT 0,
+            pocket_api_key TEXT DEFAULT '', webhook_secret TEXT DEFAULT '',
+            created_at TEXT)""")
+        c.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS deliveries (key TEXT PRIMARY KEY, at TEXT)")
+        cols = [r[1] for r in c.execute("PRAGMA table_info(recordings)")]
+        if cols and "user_id" not in cols:
+            c.execute("ALTER TABLE recordings RENAME TO recordings_v1")  # migrated in bootstrap()
+        c.execute("""CREATE TABLE IF NOT EXISTS recordings (
+            user_id INTEGER NOT NULL, id TEXT NOT NULL, updated_at TEXT, folder TEXT,
+            has_audio INTEGER DEFAULT 0, gemini_done INTEGER DEFAULT 0, synced_at TEXT,
+            PRIMARY KEY (user_id, id))""")
 
 
-def put_state(rec_id, updated_at, folder, has_audio, gemini_done):
+def setting(key: str, default_factory=None) -> str | None:
     with db() as c:
-        c.execute("""INSERT INTO recordings VALUES (?,?,?,?,?,?)
-            ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at, folder=excluded.folder,
+        row = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        if row:
+            return row[0]
+        if default_factory is None:
+            return None
+        val = default_factory()
+        c.execute("INSERT INTO settings VALUES (?,?)", (key, val))
+        return val
+
+
+def get_state(uid: int, rec_id: str):
+    with db() as c:
+        return c.execute("SELECT * FROM recordings WHERE user_id=? AND id=?", (uid, rec_id)).fetchone()
+
+
+def put_state(uid, rec_id, updated_at, folder, has_audio, gemini_done):
+    with db() as c:
+        c.execute("""INSERT INTO recordings VALUES (?,?,?,?,?,?,?)
+            ON CONFLICT(user_id, id) DO UPDATE SET updated_at=excluded.updated_at, folder=excluded.folder,
             has_audio=excluded.has_audio, gemini_done=excluded.gemini_done, synced_at=excluded.synced_at""",
-                  (rec_id, updated_at, folder, int(has_audio), int(gemini_done),
+                  (uid, rec_id, updated_at, folder, int(has_audio), int(gemini_done),
                    datetime.now(timezone.utc).isoformat()))
 
 
@@ -85,22 +117,134 @@ def seen_delivery(key: str) -> bool:
     with db() as c:
         try:
             c.execute("INSERT INTO deliveries VALUES (?,?)", (key, datetime.now(timezone.utc).isoformat()))
+            c.execute("DELETE FROM deliveries WHERE at < ?",
+                      ((datetime.now(timezone.utc) - timedelta(days=7)).isoformat(),))
             return False
         except sqlite3.IntegrityError:
             return True
+
+# ---------------------------------------------------------------- users
+def hash_pw(pw: str) -> str:
+    salt = os.urandom(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
+    return f"scrypt${salt.hex()}${h.hex()}"
+
+
+def check_pw(pw: str, stored: str) -> bool:
+    try:
+        _, salt, h = stored.split("$")
+        got = hashlib.scrypt(pw.encode(), salt=bytes.fromhex(salt), n=2 ** 14, r=8, p=1, dklen=32)
+        return hmac.compare_digest(got.hex(), h)
+    except Exception:
+        return False
+
+
+def get_user(uid) -> dict | None:
+    with db() as c:
+        row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    return dict(row) if row else None
+
+
+def get_user_by_name(name: str) -> dict | None:
+    with db() as c:
+        row = c.execute("SELECT * FROM users WHERE username=?", (name.lower(),)).fetchone()
+    return dict(row) if row else None
+
+
+def all_users() -> list[dict]:
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM users ORDER BY username")]
+
+
+def create_user(username: str, password: str, is_admin: bool = False,
+                api_key: str = "", webhook_secret: str = "", check_length: bool = True) -> dict:
+    username = username.strip().lower()
+    if not USERNAME_RE.match(username):
+        raise HTTPException(400, "Username must be 2–32 characters: lowercase letters, numbers, . _ -")
+    if check_length and len(password) < 8:
+        raise HTTPException(400, "Password must be at least 8 characters")
+    if get_user_by_name(username):
+        raise HTTPException(409, "That username is taken")
+    with db() as c:
+        c.execute("""INSERT INTO users (username, pw_hash, is_admin, pocket_api_key, webhook_secret, created_at)
+                     VALUES (?,?,?,?,?,?)""", (username, hash_pw(password), int(is_admin), api_key,
+                                                webhook_secret, datetime.now(timezone.utc).isoformat()))
+    user = get_user_by_name(username)
+    rec_root(user).mkdir(parents=True, exist_ok=True)
+    return user
+
+
+def user_dir(u: dict) -> Path:
+    return USERS_DIR / u["username"]
+
+
+def rec_root(u: dict) -> Path:
+    return user_dir(u) / "recordings"
+
+
+def key_hint(key: str) -> str:
+    return f"{key[:3]}…{key[-4:]}" if len(key) > 10 else ("set" if key else "")
+
+
+def user_public(u: dict) -> dict:
+    return {"id": u["id"], "username": u["username"], "is_admin": bool(u["is_admin"]),
+            "pocket_connected": bool(u["pocket_api_key"]), "api_key_hint": key_hint(u["pocket_api_key"]),
+            "webhook_secret_set": bool(u["webhook_secret"]), "created_at": u["created_at"],
+            "recordings": sum(1 for (uid, _) in INDEX if uid == u["id"])}
+
+
+def bootstrap():
+    """Create the first admin, and move a single-user install's data into it."""
+    if all_users():
+        return
+    password = BOOT_PASSWORD or secrets.token_urlsafe(12)
+    admin = create_user(BOOT_USER, password, is_admin=True, api_key=BOOT_API_KEY,
+                        webhook_secret=BOOT_WEBHOOK_SECRET, check_length=False)
+    if BOOT_PASSWORD:
+        log.info("Created admin user '%s' with the password from UI_PASSWORD", BOOT_USER)
+    else:
+        log.warning("Created admin user '%s' with password: %s  (change it under Settings)", BOOT_USER, password)
+    # single-user layout: DATA_DIR/recordings and DATA_DIR/deleted
+    for name in ("recordings", "deleted"):
+        old = DATA_DIR / name
+        if old.is_dir():
+            dest = user_dir(admin) / name
+            if dest.exists() and not any(dest.iterdir()):
+                dest.rmdir()
+            shutil.move(str(old), str(dest))
+            log.info("moved %s -> %s", old, dest)
+    with db() as c:
+        if c.execute("SELECT name FROM sqlite_master WHERE name='recordings_v1'").fetchone():
+            old_root, new_root = str(DATA_DIR / "recordings"), str(rec_root(admin))
+            for r in c.execute("SELECT * FROM recordings_v1").fetchall():
+                folder = (r["folder"] or "").replace(old_root, new_root, 1)
+                c.execute("INSERT OR REPLACE INTO recordings VALUES (?,?,?,?,?,?,?)",
+                          (admin["id"], r["id"], r["updated_at"], folder, r["has_audio"],
+                           r["gemini_done"], r["synced_at"]))
+            c.execute("DROP TABLE recordings_v1")
+            log.info("migrated existing recordings to user '%s'", admin["username"])
 
 # ---------------------------------------------------------------- pocket api
 client: httpx.AsyncClient | None = None
 
 
-async def api_get(path: str, params: dict | None = None) -> dict:
+class PocketAuthError(RuntimeError):
+    pass
+
+
+async def api_get(u: dict, path: str, params: dict | None = None) -> dict:
+    if not u.get("pocket_api_key"):
+        raise PocketAuthError("no Pocket API key")
     for attempt in range(5):
-        r = await client.get(f"{API_BASE}{path}", params=params)
+        r = await client.get(f"{API_BASE}{path}", params=params,
+                             headers={"Authorization": f"Bearer {u['pocket_api_key']}"})
         if r.status_code == 429:
             wait = int(r.headers.get("Retry-After", 2 ** attempt * 5))
-            log.warning("rate limited, sleeping %ss", wait)
+            log.warning("[%s] rate limited, sleeping %ss", u["username"], wait)
             await asyncio.sleep(wait)
             continue
+        if r.status_code in (401, 403):
+            raise PocketAuthError("Pocket rejected the API key")
         r.raise_for_status()
         body = r.json()
         if not body.get("success", True):
@@ -109,105 +253,22 @@ async def api_get(path: str, params: dict | None = None) -> dict:
     raise RuntimeError(f"{path}: rate limited too many times")
 
 
-async def list_all_recordings(start_date: str | None = None):
+async def list_all_recordings(u: dict, start_date: str | None = None):
     page = 1
     while True:
         params = {"page": page, "limit": 100}
         if start_date:
             params["start_date"] = start_date
-        body = await api_get("/public/recordings", params)
+        body = await api_get(u, "/public/recordings", params)
         for rec in body.get("data") or []:
             yield rec
         if not (body.get("pagination") or {}).get("has_more"):
             break
         page += 1
 
-# ---------------------------------------------------------------- rendering
-def slug(s: str, n: int = 60) -> str:
-    s = re.sub(r"[^\w\s-]", "", s or "").strip()
-    return re.sub(r"[\s_]+", "-", s)[:n].strip("-") or "untitled"
 
-
-def folder_for(rec: dict) -> Path:
-    when = rec.get("recording_at") or rec.get("created_at") or ""
-    date = when[:10] if len(when) >= 10 else "unknown-date"
-    return RECORDINGS_DIR / date[:4] / f"{date}_{slug(rec.get('title'))}_{rec['id'][:8]}"
-
-
-def fmt_ts(sec: float) -> str:
-    sec = int(sec or 0)
-    return f"{sec // 3600:02d}:{sec % 3600 // 60:02d}:{sec % 60:02d}"
-
-
-def render_transcript(rec: dict) -> str | None:
-    segs = ((rec.get("transcript") or {}).get("segments")) or []
-    if not segs:
-        return None
-    # Units aren't documented; if timestamps run far past the duration, treat them as ms.
-    dur = float(rec.get("duration") or 0)
-    max_end = max(float(s.get("end") or 0) for s in segs)
-    scale = 1000.0 if dur and max_end > dur * 10 else 1.0
-    lines = [f"# {rec.get('title') or 'Untitled'}"]
-    prev = None
-    for s in segs:
-        who = s.get("speakerName") or s.get("speaker") or "Speaker"
-        text = (s.get("text") or "").strip()
-        if not text:
-            continue
-        if who != prev:
-            lines += ["", f"**{who}** [{fmt_ts(float(s.get('start') or 0) / scale)}]"]
-            prev = who
-        lines.append(text)
-    return "\n".join(lines).strip() + "\n"
-
-
-def render_summaries(rec: dict) -> str | None:
-    summ = rec.get("summarizations")
-    if not summ:
-        return None
-    items = summ.values() if isinstance(summ, dict) else summ if isinstance(summ, list) else [summ]
-    out = [f"# {rec.get('title') or 'Untitled'} — summary", ""]
-    for item in items:
-        if isinstance(item, str):
-            out += [item, ""]
-            continue
-        if not isinstance(item, dict):
-            continue
-        for key in ("summary", "markdown", "content", "text"):
-            val = item.get(key)
-            if isinstance(val, str) and val.strip():
-                out += [val.strip(), ""]
-                break
-            if isinstance(val, dict):
-                txt = val.get("markdown") or val.get("content") or val.get("text")
-                if isinstance(txt, str):
-                    out += [txt.strip(), ""]
-                    break
-        actions = item.get("actionItems") or item.get("action_items")
-        if isinstance(actions, list) and actions:
-            out.append("## Action items")
-            for a in actions:
-                if isinstance(a, dict):
-                    label = a.get("title") or a.get("text") or a.get("description") or json.dumps(a)
-                    done = a.get("completed") or a.get("isCompleted")
-                    out.append(f"- [{'x' if done else ' '}] {label}")
-                else:
-                    out.append(f"- [ ] {a}")
-            out.append("")
-    text = "\n".join(out).strip()
-    return text + "\n" if len(out) > 2 else None
-
-
-def write_text(path: Path, content: str | None):
-    if content is None:
-        return
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(content, encoding="utf-8")
-    tmp.replace(path)
-
-# ---------------------------------------------------------------- audio
-async def download_audio(rec_id: str, folder: Path) -> Path | None:
-    body = await api_get(f"/public/recordings/{rec_id}/audio-url", {"expires_in": 3600})
+async def download_audio(u: dict, rec_id: str, folder: Path) -> Path | None:
+    body = await api_get(u, f"/public/recordings/{rec_id}/audio-url", {"expires_in": 3600})
     data = body.get("data")
     url = data if isinstance(data, str) else (data or {}).get("url") or (data or {}).get("audio_url") \
         or (data or {}).get("download_url") or (data or {}).get("signed_url")
@@ -232,60 +293,29 @@ async def download_audio(rec_id: str, folder: Path) -> Path | None:
     return dest
 
 
-def find_audio(folder: Path) -> Path | None:
-    return next((p for p in folder.glob("audio.*") if not p.name.endswith((".part", ".tmp"))), None)
-
-# ---------------------------------------------------------------- gemini
-GEMINI_PROMPT = (
-    "Transcribe this audio recording verbatim in its original language. "
-    "Identify distinct speakers as Speaker 1, Speaker 2, etc. (use real names only if they are "
-    "clearly stated in the audio). Start a new paragraph at every speaker change, formatted as:\n"
-    "**Speaker N** [HH:MM:SS]\n<text>\n\n"
-    "Do not summarize, translate, or add commentary. Mark unintelligible parts as [inaudible]."
-)
-
-
-def gemini_transcribe_sync(audio: Path) -> str:
-    from google import genai
-
-    g = genai.Client(api_key=GEMINI_API_KEY)
-    f = g.files.upload(file=str(audio))
-    try:
-        for _ in range(120):
-            if getattr(f.state, "name", str(f.state)) != "PROCESSING":
-                break
-            time.sleep(5)
-            f = g.files.get(name=f.name)
-        resp = g.models.generate_content(model=GEMINI_MODEL, contents=[GEMINI_PROMPT, f])
-        return (resp.text or "").strip() + "\n"
-    finally:
-        try:
-            g.files.delete(name=f.name)
-        except Exception:
-            pass
-
 async def run_gemini(rec: dict, folder: Path, audio: Path):
     log.info("%s: transcribing with %s", rec.get("id"), GEMINI_MODEL)
-    text = await asyncio.to_thread(gemini_transcribe_sync, audio)
+    text = await asyncio.to_thread(gemini_transcribe_sync, audio, GEMINI_API_KEY, GEMINI_MODEL)
     write_text(folder / "transcript.gemini.md", f"# {rec.get('title') or 'Untitled'}\n\n{text}")
 
-# ---------------------------------------------------------------- sync
-locks: dict[str, asyncio.Lock] = {}
+# ---------------------------------------------------------------- sync engine
+locks: dict[tuple, asyncio.Lock] = {}
 
 
-async def sync_recording(rec_id: str, force: bool = False, listed: dict | None = None):
-    lock = locks.setdefault(rec_id, asyncio.Lock())
-    async with lock:
-        state = get_state(rec_id)
-        audio_ok = not DOWNLOAD_AUDIO or (state and state[2] and state[1]
-                                          and find_audio(Path(state[1])) is not None)
-        if listed and state and not force and state[0] == listed.get("updated_at") and audio_ok:
-            return  # unchanged since last sync
-        rec = (await api_get(f"/public/recordings/{rec_id}",
+async def sync_recording(u: dict, rec_id: str, force: bool = False, listed: dict | None = None):
+    uid = u["id"]
+    async with locks.setdefault((uid, rec_id), asyncio.Lock()):
+        state = get_state(uid, rec_id)
+        audio_ok = not DOWNLOAD_AUDIO or (state and state["has_audio"] and state["folder"]
+                                          and find_audio(Path(state["folder"])) is not None)
+        if listed and state and not force and state["updated_at"] == listed.get("updated_at") and audio_ok:
+            return
+        rec = (await api_get(u, f"/public/recordings/{rec_id}",
                              {"include_transcript": "true", "include_summarizations": "true"}))["data"]
-        folder = folder_for(rec)
-        if state and state[1] and Path(state[1]) != folder and Path(state[1]).exists():
-            shutil.move(state[1], folder)  # title changed -> rename folder
+        folder = folder_for(rec_root(u), rec)
+        if state and state["folder"] and Path(state["folder"]) != folder and Path(state["folder"]).exists():
+            folder.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(state["folder"], folder)  # title changed -> rename folder
         folder.mkdir(parents=True, exist_ok=True)
 
         write_text(folder / "recording.json", json.dumps(rec, indent=2, ensure_ascii=False))
@@ -295,84 +325,185 @@ async def sync_recording(rec_id: str, force: bool = False, listed: dict | None =
         audio = find_audio(folder)
         if DOWNLOAD_AUDIO and not audio:
             try:
-                audio = await download_audio(rec_id, folder)
+                audio = await download_audio(u, rec_id, folder)
                 if audio and INBOX_DIR:
                     Path(INBOX_DIR).mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(audio, Path(INBOX_DIR) / f"{folder.name}{audio.suffix}")
+                    shutil.copy2(audio, Path(INBOX_DIR) / f"{u['username']}_{folder.name}{audio.suffix}")
             except Exception as e:
-                log.warning("%s: audio download failed: %s", rec_id, e)
+                log.warning("[%s] %s: audio download failed: %s", u["username"], rec_id, e)
 
-        gemini_done = bool(state and state[3])
+        gemini_done = bool(state and state["gemini_done"])
         if TRANSCRIBE_WITH == "gemini" and audio and not gemini_done and GEMINI_API_KEY:
             try:
                 await run_gemini(rec, folder, audio)
                 gemini_done = True
             except Exception as e:
-                log.warning("%s: gemini transcription failed: %s", rec_id, e)
+                log.warning("[%s] %s: gemini transcription failed: %s", u["username"], rec_id, e)
 
-        put_state(rec_id, rec.get("updated_at"), str(folder), bool(audio), gemini_done)
-        index_folder(folder)
-        log.info("synced %s -> %s", rec_id, folder.relative_to(DATA_DIR))
+        put_state(uid, rec_id, rec.get("updated_at"), str(folder), bool(audio), gemini_done)
+        index_folder(uid, folder)
+        log.info("[%s] synced %s -> %s", u["username"], rec_id, folder.relative_to(DATA_DIR))
 
 
-def remove_recording(rec_id: str):
-    state = get_state(rec_id)
-    if state and state[1] and Path(state[1]).exists():
-        dest = DATA_DIR / "deleted" / Path(state[1]).name
+def remove_recording(u: dict, rec_id: str):
+    state = get_state(u["id"], rec_id)
+    if state and state["folder"] and Path(state["folder"]).exists():
+        dest = user_dir(u) / "deleted" / Path(state["folder"]).name
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(state[1], dest)  # keep a copy; never hard-delete
-        log.info("%s deleted in Pocket; moved local copy to %s", rec_id, dest)
-    INDEX.pop(rec_id, None)
+        shutil.move(state["folder"], dest)  # keep a copy; never hard-delete
+        log.info("[%s] %s deleted in Pocket; moved local copy to %s", u["username"], rec_id, dest)
+    INDEX.pop((u["id"], rec_id), None)
     with db() as c:
-        c.execute("DELETE FROM recordings WHERE id=?", (rec_id,))
+        c.execute("DELETE FROM recordings WHERE user_id=? AND id=?", (u["id"], rec_id))
 
 
-async def poll_once(full: bool = False):
+poll_status: dict[int, dict] = defaultdict(dict)
+
+
+async def poll_user(u: dict, full: bool = False):
     start = (datetime.now(timezone.utc) - timedelta(days=BACKFILL_DAYS if full else 7)).strftime("%Y-%m-%d")
     n = 0
-    async for rec in list_all_recordings(start):
-        try:
-            await sync_recording(rec["id"], listed=rec)
-            n += 1
-        except Exception as e:
-            log.error("%s: sync failed: %s", rec.get("id"), e)
-    log.info("poll complete (%s recordings checked)", n)
+    try:
+        async for rec in list_all_recordings(u, start):
+            try:
+                await sync_recording(u, rec["id"], listed=rec)
+                n += 1
+            except PocketAuthError:
+                raise
+            except Exception as e:
+                log.error("[%s] %s: sync failed: %s", u["username"], rec.get("id"), e)
+        poll_status[u["id"]] = {"at": datetime.now(timezone.utc).isoformat(), "ok": True, "checked": n}
+        log.info("[%s] poll complete (%s recordings checked)", u["username"], n)
+    except Exception as e:
+        poll_status[u["id"]] = {"at": datetime.now(timezone.utc).isoformat(), "ok": False, "error": str(e)}
+        log.error("[%s] poll failed: %s", u["username"], e)
+
+
+backfilled: set[int] = set()
 
 
 async def poller():
-    first = True
     while True:
-        try:
-            await poll_once(full=first)
-            first = False
-        except Exception as e:
-            log.error("poll failed: %s", e)
+        for u in all_users():
+            if u["pocket_api_key"]:
+                await poll_user(u, full=u["id"] not in backfilled)
+                backfilled.add(u["id"])
         await asyncio.sleep(POLL_MINUTES * 60)
 
-# ---------------------------------------------------------------- web
-def verify_signature(raw: bytes, ts: str | None, sig: str | None) -> bool:
-    if not sig or not ts:
-        return ALLOW_UNSIGNED
+# ---------------------------------------------------------------- library index
+INDEX: dict[tuple[int, str], dict] = {}
+
+
+def index_folder(uid: int, folder: Path):
     try:
-        if abs(time.time() * 1000 - int(ts)) > MAX_TS_SKEW_MS:
-            return False
-    except ValueError:
-        return False
-    expected = hmac.new(WEBHOOK_SECRET.encode(), f"{ts}.".encode() + raw, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, sig)
+        rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
+    except Exception:
+        return
+    segs = segments(rec)
+    summary = (folder / "summary.md").read_text(encoding="utf-8") if (folder / "summary.md").exists() else ""
+    speakers = sorted({s["speaker"] for s in segs})
+    INDEX[(uid, rec["id"])] = {
+        "id": rec["id"], "title": rec.get("title") or "Untitled",
+        "recording_at": rec.get("recording_at") or rec.get("created_at"),
+        "duration": rec.get("duration") or 0, "language": rec.get("language"),
+        "tags": [{"name": t.get("name"), "color": t.get("color")} for t in rec.get("tags") or []],
+        "speakers": speakers, "_folder": str(folder),
+        "has_audio": find_audio(folder) is not None,
+        "has_gemini": (folder / "transcript.gemini.md").exists(),
+        "has_summary": bool(summary.strip()),
+        "preview": next((l.strip() for l in summary.splitlines()[1:] if l.strip() and not l.startswith("#")),
+                        segs[0]["text"] if segs else ""),
+        "_search": " ".join([rec.get("title") or "", summary, " ".join(speakers),
+                             " ".join(t.get("name") or "" for t in rec.get("tags") or []),
+                             " ".join(s["text"] for s in segs)]).lower(),
+    }
 
 
+def build_index():
+    INDEX.clear()
+    for u in all_users():
+        for f in rec_root(u).glob("*/*/recording.json"):
+            index_folder(u["id"], f.parent)
+    log.info("indexed %s local recordings across %s users", len(INDEX), len(all_users()))
+
+
+def public(entry: dict) -> dict:
+    return {k: v for k, v in entry.items() if not k.startswith("_")}
+
+
+def entry_or_404(u: dict, rec_id: str) -> dict:
+    e = INDEX.get((u["id"], rec_id))
+    if not e:
+        raise HTTPException(404, "recording not found")
+    return e
+
+# ---------------------------------------------------------------- sessions
+def _session_key() -> bytes:
+    return setting("session_secret", lambda: secrets.token_hex(32)).encode()
+
+
+def _sig(uid: int, exp: str, pw_hash: str) -> str:
+    # pw_hash is mixed in so changing a password signs out every other session
+    return hmac.new(_session_key(), f"{uid}.{exp}.{pw_hash}".encode(), hashlib.sha256).hexdigest()
+
+
+def make_session(u: dict) -> str:
+    exp = str(int(time.time()) + SESSION_DAYS * 86400)
+    return f"{u['id']}.{exp}.{_sig(u['id'], exp, u['pw_hash'])}"
+
+
+def current_user(request: Request) -> dict | None:
+    parts = request.cookies.get("ps_session", "").split(".")
+    if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit() or int(parts[1]) < time.time():
+        return None
+    u = get_user(int(parts[0]))
+    if not u or not hmac.compare_digest(_sig(u["id"], parts[1], u["pw_hash"]), parts[2]):
+        return None
+    return u
+
+
+def require_user(request: Request) -> dict:
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "login required")
+    return u
+
+
+def require_admin(request: Request) -> dict:
+    u = require_user(request)
+    if not u["is_admin"]:
+        raise HTTPException(403, "admin only")
+    return u
+
+
+def set_session_cookie(resp, request: Request, u: dict):
+    secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    resp.set_cookie("ps_session", make_session(u), max_age=SESSION_DAYS * 86400,
+                    httponly=True, samesite="lax", secure=secure)
+
+
+async def json_body(request: Request) -> dict:
+    # JSON-only bodies on mutating calls: a cross-site form can't send these without a CORS preflight
+    if "application/json" not in request.headers.get("content-type", ""):
+        raise HTTPException(415, "JSON body required")
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, "invalid JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "JSON object required")
+    return body
+
+# ---------------------------------------------------------------- app
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     global client
-    if not API_KEY:
-        raise SystemExit("POCKET_API_KEY is required")
-    RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
-    db().close()
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    USERS_DIR.mkdir(parents=True, exist_ok=True)
+    init_db()
+    bootstrap()
     build_index()
-    if not UI_PASSWORD:
-        log.warning("UI_PASSWORD is not set: the web UI is open to anyone who can reach it")
-    client = httpx.AsyncClient(timeout=60, headers={"Authorization": f"Bearer {API_KEY}"})
+    client = httpx.AsyncClient(timeout=60)
     task = asyncio.create_task(poller())
     yield
     task.cancel()
@@ -388,142 +519,51 @@ def spawn(coro):
     background.add(t)
     t.add_done_callback(background.discard)
 
+# ---------------------------------------------------------------- webhook
+def signature_ok(secret: str, raw: bytes, ts: str, sig: str) -> bool:
+    expected = hmac.new(secret.encode(), f"{ts}.".encode() + raw, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, sig)
+
 
 @app.post("/webhook")
 async def webhook(request: Request):
     raw = await request.body()
-    if WEBHOOK_SECRET or not ALLOW_UNSIGNED:
-        if not verify_signature(raw, request.headers.get("X-HeyPocket-Timestamp"),
-                                request.headers.get("X-HeyPocket-Signature")):
-            raise HTTPException(401, "bad signature")
+    ts = request.headers.get("X-HeyPocket-Timestamp")
+    sig = request.headers.get("X-HeyPocket-Signature")
+    owner = None
+    if ts and sig:
+        try:
+            fresh = abs(time.time() * 1000 - int(ts)) <= MAX_TS_SKEW_MS
+        except ValueError:
+            fresh = False
+        if fresh:  # each user's webhook has its own secret, so the signature tells us whose it is
+            owner = next((u for u in all_users()
+                          if u["webhook_secret"] and signature_ok(u["webhook_secret"], raw, ts, sig)), None)
+    elif ALLOW_UNSIGNED:
+        owner = next((u for u in all_users() if u["is_admin"] and u["pocket_api_key"]), None)
+    if not owner:
+        raise HTTPException(401, "bad signature")
     payload = json.loads(raw or b"{}")
     event = payload.get("event", "")
     rec_id = (payload.get("recording") or {}).get("id")
     if not rec_id:
         return {"ok": True, "ignored": "no recording id"}
-    if seen_delivery(hashlib.sha256(raw).hexdigest()):
+    if seen_delivery(f"{owner['id']}:{hashlib.sha256(raw).hexdigest()}"):
         return {"ok": True, "duplicate": True}
-    log.info("webhook %s for %s", event, rec_id)
+    log.info("[%s] webhook %s for %s", owner["username"], event, rec_id)
     if event == "recording.deleted":
-        remove_recording(rec_id)
+        remove_recording(owner, rec_id)
     else:
-        spawn(sync_recording(rec_id, force=True))  # respond fast; Pocket times out at 30s
+        spawn(sync_recording(owner, rec_id, force=True))  # respond fast; Pocket times out at 30s
     return {"ok": True}
 
-
-def require_admin(request: Request):
-    if ADMIN_TOKEN and request.headers.get("Authorization") == f"Bearer {ADMIN_TOKEN}":
-        return
-    if session_ok(request):
-        return
-    raise HTTPException(401, "login or admin token required")
+# ---------------------------------------------------------------- login
+failed_logins: dict[str, list[float]] = defaultdict(list)
 
 
-@app.post("/sync")
-async def manual_sync(request: Request, full: bool = False):
-    require_admin(request)
-    spawn(poll_once(full=full))
-    return {"ok": True, "started": "full" if full else "last 7 days"}
-
-
-@app.post("/sync/{rec_id}")
-async def manual_sync_one(request: Request, rec_id: str):
-    require_admin(request)
-    await sync_recording(rec_id, force=True)
-    return {"ok": True}
-
-
-@app.get("/healthz")
-async def healthz():
-    with db() as c:
-        n = c.execute("SELECT COUNT(*) FROM recordings").fetchone()[0]
-    return {"ok": True, "recordings": n, "transcribe_with": TRANSCRIBE_WITH}
-
-# ---------------------------------------------------------------- library index
-INDEX: dict[str, dict] = {}
-
-
-def _segments(rec: dict) -> list[dict]:
-    segs = ((rec.get("transcript") or {}).get("segments")) or []
-    if not segs:
-        return []
-    dur = float(rec.get("duration") or 0)
-    max_end = max(float(s.get("end") or 0) for s in segs)
-    scale = 1000.0 if dur and max_end > dur * 10 else 1.0
-    return [{"start": float(s.get("start") or 0) / scale, "end": float(s.get("end") or 0) / scale,
-             "speaker": s.get("speakerName") or s.get("speaker") or "Speaker",
-             "text": (s.get("text") or "").strip()} for s in segs if (s.get("text") or "").strip()]
-
-
-def index_folder(folder: Path):
-    try:
-        rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
-    except Exception:
-        return
-    segs = _segments(rec)
-    summary = (folder / "summary.md").read_text(encoding="utf-8") if (folder / "summary.md").exists() else ""
-    speakers = sorted({s["speaker"] for s in segs})
-    INDEX[rec["id"]] = {
-        "id": rec["id"],
-        "title": rec.get("title") or "Untitled",
-        "recording_at": rec.get("recording_at") or rec.get("created_at"),
-        "duration": rec.get("duration") or 0,
-        "language": rec.get("language"),
-        "tags": [{"name": t.get("name"), "color": t.get("color")} for t in rec.get("tags") or []],
-        "speakers": speakers,
-        "folder": str(folder),
-        "has_audio": find_audio(folder) is not None,
-        "has_gemini": (folder / "transcript.gemini.md").exists(),
-        "has_summary": bool(summary.strip()),
-        "preview": next((l.strip() for l in summary.splitlines()[1:] if l.strip() and not l.startswith("#")),
-                        segs[0]["text"] if segs else ""),
-        "_search": " ".join([rec.get("title") or "", summary, " ".join(speakers),
-                             " ".join(t.get("name") or "" for t in rec.get("tags") or []),
-                             " ".join(s["text"] for s in segs)]).lower(),
-    }
-
-
-def build_index():
-    INDEX.clear()
-    for f in RECORDINGS_DIR.glob("*/*/recording.json"):
-        index_folder(f.parent)
-    log.info("indexed %s local recordings", len(INDEX))
-
-
-def public(entry: dict) -> dict:
-    return {k: v for k, v in entry.items() if not k.startswith("_") and k != "folder"}
-
-
-def entry_or_404(rec_id: str) -> dict:
-    e = INDEX.get(rec_id)
-    if not e:
-        raise HTTPException(404, "recording not found")
-    return e
-
-# ---------------------------------------------------------------- web auth
-def _session_key() -> bytes:
-    return hashlib.sha256(f"pocket-sync|{UI_PASSWORD}|{API_KEY}".encode()).digest()
-
-
-def make_session() -> str:
-    exp = str(int(time.time()) + SESSION_DAYS * 86400)
-    return f"{exp}.{hmac.new(_session_key(), exp.encode(), hashlib.sha256).hexdigest()}"
-
-
-def session_ok(request: Request) -> bool:
-    if not UI_PASSWORD:
-        return True
-    tok = request.cookies.get("ps_session", "")
-    exp, _, sig = tok.partition(".")
-    if not exp.isdigit() or int(exp) < time.time():
-        return False
-    good = hmac.new(_session_key(), exp.encode(), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(good, sig)
-
-
-def require_session(request: Request):
-    if not session_ok(request):
-        raise HTTPException(401, "login required")
+def client_ip(request: Request) -> str:
+    return (request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+            or (request.client.host if request.client else "?"))
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -532,14 +572,20 @@ async def login_page():
 
 
 @app.post("/login")
-async def login(request: Request, password: str = Form(...)):
-    if not UI_PASSWORD or not hmac.compare_digest(password.encode(), UI_PASSWORD.encode()):
-        await asyncio.sleep(1)  # slow down guessing
+async def login(request: Request, username: str = Form(...), password: str = Form(...)):
+    ip = client_ip(request)
+    recent = [t for t in failed_logins[ip] if t > time.time() - 600]
+    failed_logins[ip] = recent
+    if len(recent) >= 10:
+        return RedirectResponse("/login?error=locked", status_code=303)
+    u = get_user_by_name(username.strip())
+    if not u or not check_pw(password, u["pw_hash"]):
+        failed_logins[ip].append(time.time())
+        await asyncio.sleep(1)
         return RedirectResponse("/login?error=1", status_code=303)
+    failed_logins.pop(ip, None)
     resp = RedirectResponse("/", status_code=303)
-    secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
-    resp.set_cookie("ps_session", make_session(), max_age=SESSION_DAYS * 86400,
-                    httponly=True, samesite="lax", secure=secure)
+    set_session_cookie(resp, request, u)
     return resp
 
 
@@ -549,10 +595,10 @@ async def logout():
     resp.delete_cookie("ps_session")
     return resp
 
-# ---------------------------------------------------------------- web api
+# ---------------------------------------------------------------- pages
 @app.get("/", response_class=HTMLResponse)
 async def index_page(request: Request):
-    if not session_ok(request):
+    if not current_user(request):
         return RedirectResponse("/login", status_code=303)
     return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 
@@ -567,13 +613,137 @@ async def icon():
     return FileResponse(STATIC_DIR / "icon.svg", media_type="image/svg+xml")
 
 
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True, "users": len(all_users()), "recordings": len(INDEX)}
+
+# ---------------------------------------------------------------- account api
+@app.get("/api/me")
+async def api_me(request: Request):
+    u = require_user(request)
+    base = str(request.base_url).rstrip("/")
+    proto = request.headers.get("x-forwarded-proto")
+    if proto:
+        base = re.sub(r"^https?", proto, base)
+    return {**user_public(u), "webhook_url": f"{base}/webhook", "gemini_available": bool(GEMINI_API_KEY),
+            "last_poll": poll_status.get(u["id"])}
+
+
+@app.put("/api/me/pocket")
+async def api_set_pocket(request: Request):
+    u = require_user(request)
+    body = await json_body(request)
+    key = (body.get("api_key") or "").strip()
+    secret = body.get("webhook_secret")
+    changes = {}
+    if key:
+        try:
+            await api_get({**u, "pocket_api_key": key}, "/public/recordings", {"limit": 1})
+        except PocketAuthError:
+            raise HTTPException(400, "Pocket didn't accept that API key")
+        except Exception as e:
+            raise HTTPException(502, f"Couldn't reach Pocket: {e}")
+        changes["pocket_api_key"] = key
+    if secret is not None:
+        changes["webhook_secret"] = secret.strip()
+    if changes:
+        with db() as c:
+            c.execute(f"UPDATE users SET {', '.join(k + '=?' for k in changes)} WHERE id=?",
+                      (*changes.values(), u["id"]))
+    u = get_user(u["id"])
+    if key:
+        backfilled.add(u["id"])
+        spawn(poll_user(u, full=True))
+    return user_public(u)
+
+
+@app.delete("/api/me/pocket")
+async def api_disconnect_pocket(request: Request):
+    u = require_user(request)
+    with db() as c:
+        c.execute("UPDATE users SET pocket_api_key='', webhook_secret='' WHERE id=?", (u["id"],))
+    return user_public(get_user(u["id"]))
+
+
+@app.post("/api/me/password")
+async def api_change_password(request: Request):
+    u = require_user(request)
+    body = await json_body(request)
+    if not check_pw(body.get("current") or "", u["pw_hash"]):
+        raise HTTPException(400, "Current password is wrong")
+    new = body.get("new") or ""
+    if len(new) < 8:
+        raise HTTPException(400, "New password must be at least 8 characters")
+    with db() as c:
+        c.execute("UPDATE users SET pw_hash=? WHERE id=?", (hash_pw(new), u["id"]))
+    resp = JSONResponse({"ok": True})
+    set_session_cookie(resp, request, get_user(u["id"]))  # keep this device signed in
+    return resp
+
+# ---------------------------------------------------------------- admin api
+@app.get("/api/users")
+async def api_users(request: Request):
+    require_admin(request)
+    return [user_public(u) for u in all_users()]
+
+
+@app.post("/api/users")
+async def api_create_user(request: Request):
+    require_admin(request)
+    body = await json_body(request)
+    u = create_user(body.get("username") or "", body.get("password") or "", bool(body.get("is_admin")))
+    log.info("created user %s", u["username"])
+    return user_public(u)
+
+
+@app.patch("/api/users/{uid}")
+async def api_update_user(request: Request, uid: int):
+    me = require_admin(request)
+    body = await json_body(request)
+    u = get_user(uid)
+    if not u:
+        raise HTTPException(404, "user not found")
+    with db() as c:
+        if "is_admin" in body:
+            if uid == me["id"] and not body["is_admin"]:
+                raise HTTPException(400, "You can't remove your own admin access")
+            c.execute("UPDATE users SET is_admin=? WHERE id=?", (int(bool(body["is_admin"])), uid))
+        if body.get("password"):
+            if len(body["password"]) < 8:
+                raise HTTPException(400, "Password must be at least 8 characters")
+            c.execute("UPDATE users SET pw_hash=? WHERE id=?", (hash_pw(body["password"]), uid))
+    return user_public(get_user(uid))
+
+
+@app.delete("/api/users/{uid}")
+async def api_delete_user(request: Request, uid: int):
+    me = require_admin(request)
+    if uid == me["id"]:
+        raise HTTPException(400, "You can't delete your own account")
+    u = get_user(uid)
+    if not u:
+        raise HTTPException(404, "user not found")
+    with db() as c:
+        c.execute("DELETE FROM recordings WHERE user_id=?", (uid,))
+        c.execute("DELETE FROM users WHERE id=?", (uid,))
+    for k in [k for k in INDEX if k[0] == uid]:
+        INDEX.pop(k)
+    if user_dir(u).exists():  # keep their files, out of the way
+        dest = DATA_DIR / "removed-users" / f"{u['username']}-{datetime.now():%Y%m%d-%H%M%S}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(user_dir(u)), str(dest))
+        log.info("removed user %s; files kept at %s", u["username"], dest)
+    return {"ok": True}
+
+# ---------------------------------------------------------------- recordings api
 @app.get("/api/recordings")
 async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = "",
                    date_from: str = "", date_to: str = ""):
-    require_session(request)
+    u = require_user(request)
+    mine = [e for (uid, _), e in INDEX.items() if uid == u["id"]]
     terms = [t for t in q.lower().split() if t]
     out = []
-    for e in INDEX.values():
+    for e in mine:
         if terms and not all(t in e["_search"] for t in terms):
             continue
         if tag and tag not in {t["name"] for t in e["tags"]}:
@@ -585,30 +755,29 @@ async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = 
             continue
         out.append(public(e))
     out.sort(key=lambda e: e["recording_at"] or "", reverse=True)
-    tags = sorted({t["name"]: t for e in INDEX.values() for t in e["tags"] if t["name"]}.values(),
+    tags = sorted({t["name"]: t for e in mine for t in e["tags"] if t["name"]}.values(),
                   key=lambda t: t["name"].lower())
-    speakers = sorted({s for e in INDEX.values() for s in e["speakers"]})
-    return {"recordings": out, "tags": tags, "speakers": speakers, "total": len(INDEX),
-            "gemini_available": bool(GEMINI_API_KEY)}
+    speakers = sorted({s for e in mine for s in e["speakers"]})
+    return {"recordings": out, "tags": tags, "speakers": speakers, "total": len(mine),
+            "gemini_available": bool(GEMINI_API_KEY), "pocket_connected": bool(u["pocket_api_key"])}
 
 
 @app.get("/api/recordings/{rec_id}")
 async def api_detail(request: Request, rec_id: str):
-    require_session(request)
-    e = entry_or_404(rec_id)
-    folder = Path(e["folder"])
+    u = require_user(request)
+    e = entry_or_404(u, rec_id)
+    folder = Path(e["_folder"])
     rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
     read = lambda n: (folder / n).read_text(encoding="utf-8") if (folder / n).exists() else None
-    with db() as c:
-        row = c.execute("SELECT synced_at FROM recordings WHERE id=?", (rec_id,)).fetchone()
-    return {**public(e), "segments": _segments(rec), "summary_md": read("summary.md"),
-            "gemini_md": read("transcript.gemini.md"), "synced_at": row[0] if row else None}
+    state = get_state(u["id"], rec_id)
+    return {**public(e), "segments": segments(rec), "summary_md": read("summary.md"),
+            "gemini_md": read("transcript.gemini.md"), "synced_at": state["synced_at"] if state else None}
 
 
 @app.get("/api/recordings/{rec_id}/audio")
 async def api_audio(request: Request, rec_id: str):
-    require_session(request)
-    audio = find_audio(Path(entry_or_404(rec_id)["folder"]))
+    u = require_user(request)
+    audio = find_audio(Path(entry_or_404(u, rec_id)["_folder"]))
     if not audio:
         raise HTTPException(404, "no audio downloaded")
     return FileResponse(audio, media_type=mimetypes.guess_type(audio.name)[0] or "audio/mp4")
@@ -616,18 +785,21 @@ async def api_audio(request: Request, rec_id: str):
 
 @app.post("/api/recordings/{rec_id}/sync")
 async def api_resync(request: Request, rec_id: str):
-    require_session(request)
-    await sync_recording(rec_id, force=True)
-    return public(entry_or_404(rec_id))
+    u = require_user(request)
+    entry_or_404(u, rec_id)
+    try:
+        await sync_recording(u, rec_id, force=True)
+    except PocketAuthError as e:
+        raise HTTPException(400, str(e))
+    return public(entry_or_404(u, rec_id))
 
 
 @app.post("/api/recordings/{rec_id}/gemini")
 async def api_gemini(request: Request, rec_id: str):
-    require_session(request)
+    u = require_user(request)
     if not GEMINI_API_KEY:
         raise HTTPException(400, "GEMINI_API_KEY is not set")
-    e = entry_or_404(rec_id)
-    folder = Path(e["folder"])
+    folder = Path(entry_or_404(u, rec_id)["_folder"])
     audio = find_audio(folder)
     if not audio:
         raise HTTPException(400, "no audio downloaded for this recording")
@@ -637,13 +809,29 @@ async def api_gemini(request: Request, rec_id: str):
     except Exception as ex:
         raise HTTPException(502, f"Gemini failed: {ex}")
     with db() as c:
-        c.execute("UPDATE recordings SET gemini_done=1 WHERE id=?", (rec_id,))
-    index_folder(folder)
+        c.execute("UPDATE recordings SET gemini_done=1 WHERE user_id=? AND id=?", (u["id"], rec_id))
+    index_folder(u["id"], folder)
     return {"ok": True}
 
 
 @app.post("/api/sync")
-async def api_sync_all(request: Request):
-    require_session(request)
-    spawn(poll_once(full=False))
+async def api_sync_mine(request: Request):
+    u = require_user(request)
+    if not u["pocket_api_key"]:
+        raise HTTPException(400, "Connect your Pocket account in Settings first")
+    spawn(poll_user(u))
     return {"ok": True}
+
+
+@app.post("/sync")
+async def admin_sync_all(request: Request, full: bool = False):
+    """Sync every connected user. Accepts an admin session or Authorization: Bearer $ADMIN_TOKEN."""
+    if not (ADMIN_TOKEN and request.headers.get("Authorization") == f"Bearer {ADMIN_TOKEN}"):
+        require_admin(request)
+
+    async def run():
+        for u in all_users():
+            if u["pocket_api_key"]:
+                await poll_user(u, full=full)
+    spawn(run())
+    return {"ok": True, "started": "full" if full else "last 7 days"}
