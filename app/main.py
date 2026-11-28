@@ -26,7 +26,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 # ---------------------------------------------------------------- config
 API_BASE = os.getenv("POCKET_API_BASE", "https://public.heypocketai.com/api/v1").rstrip("/")
@@ -42,6 +43,9 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 INBOX_DIR = os.getenv("INBOX_DIR", "")  # e.g. Speakr auto-process folder
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
+UI_PASSWORD = os.getenv("UI_PASSWORD", "")
+SESSION_DAYS = int(os.getenv("SESSION_DAYS", "30"))
+STATIC_DIR = Path(__file__).parent / "static"
 MAX_TS_SKEW_MS = 5 * 60 * 1000
 
 RECORDINGS_DIR = DATA_DIR / "recordings"
@@ -260,6 +264,11 @@ def gemini_transcribe_sync(audio: Path) -> str:
         except Exception:
             pass
 
+async def run_gemini(rec: dict, folder: Path, audio: Path):
+    log.info("%s: transcribing with %s", rec.get("id"), GEMINI_MODEL)
+    text = await asyncio.to_thread(gemini_transcribe_sync, audio)
+    write_text(folder / "transcript.gemini.md", f"# {rec.get('title') or 'Untitled'}\n\n{text}")
+
 # ---------------------------------------------------------------- sync
 locks: dict[str, asyncio.Lock] = {}
 
@@ -268,8 +277,9 @@ async def sync_recording(rec_id: str, force: bool = False, listed: dict | None =
     lock = locks.setdefault(rec_id, asyncio.Lock())
     async with lock:
         state = get_state(rec_id)
-        if listed and state and not force and state[0] == listed.get("updated_at") \
-                and (state[2] or not DOWNLOAD_AUDIO):
+        audio_ok = not DOWNLOAD_AUDIO or (state and state[2] and state[1]
+                                          and find_audio(Path(state[1])) is not None)
+        if listed and state and not force and state[0] == listed.get("updated_at") and audio_ok:
             return  # unchanged since last sync
         rec = (await api_get(f"/public/recordings/{rec_id}",
                              {"include_transcript": "true", "include_summarizations": "true"}))["data"]
@@ -295,14 +305,13 @@ async def sync_recording(rec_id: str, force: bool = False, listed: dict | None =
         gemini_done = bool(state and state[3])
         if TRANSCRIBE_WITH == "gemini" and audio and not gemini_done and GEMINI_API_KEY:
             try:
-                log.info("%s: transcribing with %s", rec_id, GEMINI_MODEL)
-                text = await asyncio.to_thread(gemini_transcribe_sync, audio)
-                write_text(folder / "transcript.gemini.md", f"# {rec.get('title') or 'Untitled'}\n\n{text}")
+                await run_gemini(rec, folder, audio)
                 gemini_done = True
             except Exception as e:
                 log.warning("%s: gemini transcription failed: %s", rec_id, e)
 
         put_state(rec_id, rec.get("updated_at"), str(folder), bool(audio), gemini_done)
+        index_folder(folder)
         log.info("synced %s -> %s", rec_id, folder.relative_to(DATA_DIR))
 
 
@@ -313,6 +322,7 @@ def remove_recording(rec_id: str):
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(state[1], dest)  # keep a copy; never hard-delete
         log.info("%s deleted in Pocket; moved local copy to %s", rec_id, dest)
+    INDEX.pop(rec_id, None)
     with db() as c:
         c.execute("DELETE FROM recordings WHERE id=?", (rec_id,))
 
@@ -359,6 +369,9 @@ async def lifespan(_: FastAPI):
         raise SystemExit("POCKET_API_KEY is required")
     RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
     db().close()
+    build_index()
+    if not UI_PASSWORD:
+        log.warning("UI_PASSWORD is not set: the web UI is open to anyone who can reach it")
     client = httpx.AsyncClient(timeout=60, headers={"Authorization": f"Bearer {API_KEY}"})
     task = asyncio.create_task(poller())
     yield
@@ -399,8 +412,11 @@ async def webhook(request: Request):
 
 
 def require_admin(request: Request):
-    if ADMIN_TOKEN and request.headers.get("Authorization") != f"Bearer {ADMIN_TOKEN}":
-        raise HTTPException(401, "admin token required")
+    if ADMIN_TOKEN and request.headers.get("Authorization") == f"Bearer {ADMIN_TOKEN}":
+        return
+    if session_ok(request):
+        return
+    raise HTTPException(401, "login or admin token required")
 
 
 @app.post("/sync")
@@ -422,3 +438,212 @@ async def healthz():
     with db() as c:
         n = c.execute("SELECT COUNT(*) FROM recordings").fetchone()[0]
     return {"ok": True, "recordings": n, "transcribe_with": TRANSCRIBE_WITH}
+
+# ---------------------------------------------------------------- library index
+INDEX: dict[str, dict] = {}
+
+
+def _segments(rec: dict) -> list[dict]:
+    segs = ((rec.get("transcript") or {}).get("segments")) or []
+    if not segs:
+        return []
+    dur = float(rec.get("duration") or 0)
+    max_end = max(float(s.get("end") or 0) for s in segs)
+    scale = 1000.0 if dur and max_end > dur * 10 else 1.0
+    return [{"start": float(s.get("start") or 0) / scale, "end": float(s.get("end") or 0) / scale,
+             "speaker": s.get("speakerName") or s.get("speaker") or "Speaker",
+             "text": (s.get("text") or "").strip()} for s in segs if (s.get("text") or "").strip()]
+
+
+def index_folder(folder: Path):
+    try:
+        rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
+    except Exception:
+        return
+    segs = _segments(rec)
+    summary = (folder / "summary.md").read_text(encoding="utf-8") if (folder / "summary.md").exists() else ""
+    speakers = sorted({s["speaker"] for s in segs})
+    INDEX[rec["id"]] = {
+        "id": rec["id"],
+        "title": rec.get("title") or "Untitled",
+        "recording_at": rec.get("recording_at") or rec.get("created_at"),
+        "duration": rec.get("duration") or 0,
+        "language": rec.get("language"),
+        "tags": [{"name": t.get("name"), "color": t.get("color")} for t in rec.get("tags") or []],
+        "speakers": speakers,
+        "folder": str(folder),
+        "has_audio": find_audio(folder) is not None,
+        "has_gemini": (folder / "transcript.gemini.md").exists(),
+        "has_summary": bool(summary.strip()),
+        "preview": next((l.strip() for l in summary.splitlines()[1:] if l.strip() and not l.startswith("#")),
+                        segs[0]["text"] if segs else ""),
+        "_search": " ".join([rec.get("title") or "", summary, " ".join(speakers),
+                             " ".join(t.get("name") or "" for t in rec.get("tags") or []),
+                             " ".join(s["text"] for s in segs)]).lower(),
+    }
+
+
+def build_index():
+    INDEX.clear()
+    for f in RECORDINGS_DIR.glob("*/*/recording.json"):
+        index_folder(f.parent)
+    log.info("indexed %s local recordings", len(INDEX))
+
+
+def public(entry: dict) -> dict:
+    return {k: v for k, v in entry.items() if not k.startswith("_") and k != "folder"}
+
+
+def entry_or_404(rec_id: str) -> dict:
+    e = INDEX.get(rec_id)
+    if not e:
+        raise HTTPException(404, "recording not found")
+    return e
+
+# ---------------------------------------------------------------- web auth
+def _session_key() -> bytes:
+    return hashlib.sha256(f"pocket-sync|{UI_PASSWORD}|{API_KEY}".encode()).digest()
+
+
+def make_session() -> str:
+    exp = str(int(time.time()) + SESSION_DAYS * 86400)
+    return f"{exp}.{hmac.new(_session_key(), exp.encode(), hashlib.sha256).hexdigest()}"
+
+
+def session_ok(request: Request) -> bool:
+    if not UI_PASSWORD:
+        return True
+    tok = request.cookies.get("ps_session", "")
+    exp, _, sig = tok.partition(".")
+    if not exp.isdigit() or int(exp) < time.time():
+        return False
+    good = hmac.new(_session_key(), exp.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(good, sig)
+
+
+def require_session(request: Request):
+    if not session_ok(request):
+        raise HTTPException(401, "login required")
+
+
+@app.get("/login", response_class=HTMLResponse)
+async def login_page():
+    return (STATIC_DIR / "login.html").read_text(encoding="utf-8")
+
+
+@app.post("/login")
+async def login(request: Request, password: str = Form(...)):
+    if not UI_PASSWORD or not hmac.compare_digest(password.encode(), UI_PASSWORD.encode()):
+        await asyncio.sleep(1)  # slow down guessing
+        return RedirectResponse("/login?error=1", status_code=303)
+    resp = RedirectResponse("/", status_code=303)
+    secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    resp.set_cookie("ps_session", make_session(), max_age=SESSION_DAYS * 86400,
+                    httponly=True, samesite="lax", secure=secure)
+    return resp
+
+
+@app.post("/logout")
+async def logout():
+    resp = RedirectResponse("/login", status_code=303)
+    resp.delete_cookie("ps_session")
+    return resp
+
+# ---------------------------------------------------------------- web api
+@app.get("/", response_class=HTMLResponse)
+async def index_page(request: Request):
+    if not session_ok(request):
+        return RedirectResponse("/login", status_code=303)
+    return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+
+@app.get("/manifest.webmanifest")
+async def manifest():
+    return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/icon.svg")
+async def icon():
+    return FileResponse(STATIC_DIR / "icon.svg", media_type="image/svg+xml")
+
+
+@app.get("/api/recordings")
+async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = "",
+                   date_from: str = "", date_to: str = ""):
+    require_session(request)
+    terms = [t for t in q.lower().split() if t]
+    out = []
+    for e in INDEX.values():
+        if terms and not all(t in e["_search"] for t in terms):
+            continue
+        if tag and tag not in {t["name"] for t in e["tags"]}:
+            continue
+        if speaker and speaker not in e["speakers"]:
+            continue
+        day = (e["recording_at"] or "")[:10]
+        if (date_from and day < date_from) or (date_to and day > date_to):
+            continue
+        out.append(public(e))
+    out.sort(key=lambda e: e["recording_at"] or "", reverse=True)
+    tags = sorted({t["name"]: t for e in INDEX.values() for t in e["tags"] if t["name"]}.values(),
+                  key=lambda t: t["name"].lower())
+    speakers = sorted({s for e in INDEX.values() for s in e["speakers"]})
+    return {"recordings": out, "tags": tags, "speakers": speakers, "total": len(INDEX),
+            "gemini_available": bool(GEMINI_API_KEY)}
+
+
+@app.get("/api/recordings/{rec_id}")
+async def api_detail(request: Request, rec_id: str):
+    require_session(request)
+    e = entry_or_404(rec_id)
+    folder = Path(e["folder"])
+    rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
+    read = lambda n: (folder / n).read_text(encoding="utf-8") if (folder / n).exists() else None
+    with db() as c:
+        row = c.execute("SELECT synced_at FROM recordings WHERE id=?", (rec_id,)).fetchone()
+    return {**public(e), "segments": _segments(rec), "summary_md": read("summary.md"),
+            "gemini_md": read("transcript.gemini.md"), "synced_at": row[0] if row else None}
+
+
+@app.get("/api/recordings/{rec_id}/audio")
+async def api_audio(request: Request, rec_id: str):
+    require_session(request)
+    audio = find_audio(Path(entry_or_404(rec_id)["folder"]))
+    if not audio:
+        raise HTTPException(404, "no audio downloaded")
+    return FileResponse(audio, media_type=mimetypes.guess_type(audio.name)[0] or "audio/mp4")
+
+
+@app.post("/api/recordings/{rec_id}/sync")
+async def api_resync(request: Request, rec_id: str):
+    require_session(request)
+    await sync_recording(rec_id, force=True)
+    return public(entry_or_404(rec_id))
+
+
+@app.post("/api/recordings/{rec_id}/gemini")
+async def api_gemini(request: Request, rec_id: str):
+    require_session(request)
+    if not GEMINI_API_KEY:
+        raise HTTPException(400, "GEMINI_API_KEY is not set")
+    e = entry_or_404(rec_id)
+    folder = Path(e["folder"])
+    audio = find_audio(folder)
+    if not audio:
+        raise HTTPException(400, "no audio downloaded for this recording")
+    rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
+    try:
+        await run_gemini(rec, folder, audio)
+    except Exception as ex:
+        raise HTTPException(502, f"Gemini failed: {ex}")
+    with db() as c:
+        c.execute("UPDATE recordings SET gemini_done=1 WHERE id=?", (rec_id,))
+    index_folder(folder)
+    return {"ok": True}
+
+
+@app.post("/api/sync")
+async def api_sync_all(request: Request):
+    require_session(request)
+    spawn(poll_once(full=False))
+    return {"ok": True}
