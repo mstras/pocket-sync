@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.1 — 2026-12-06
+
+### Fixed
+- The container crashed on start with `Form data requires "python-multipart" to be installed`. The package is now in `requirements.txt`.
+
+### Build
+- CI now installs only `requirements.txt` and imports the app before building the image, so a missing dependency fails the build.
+
 ## v1.0.0 — 2026-11-28
 
 First release.
