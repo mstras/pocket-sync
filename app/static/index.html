@@ -6,7 +6,8 @@
 <title>Pocket Library</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16150f" media="(prefers-color-scheme: dark)">
@@ -34,7 +35,8 @@ input,select{font:inherit;color:inherit}
 /* ---------- sidebar */
 .side{display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--line);min-height:0;background:var(--bg)}
 .brand{display:flex;align-items:center;gap:10px;padding:18px 18px 12px}
-.brand .dot{width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.brand .logo{width:28px;height:28px;flex:none;border-radius:7px}
+@media (prefers-color-scheme:dark){.brand .logo{box-shadow:0 0 0 1px var(--line-2)}}
 .brand h1{font:600 17px/1 var(--sans);letter-spacing:-.01em;margin:0;flex:1}
 .brand .count{font:12px var(--mono);color:var(--ink-3)}
 .iconbtn{color:var(--ink);text-decoration:none;border:1px solid var(--line-2);background:var(--panel);border-radius:8px;height:32px;min-width:32px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px}
@@ -198,7 +200,7 @@ mark{background:var(--hl);color:inherit;border-radius:2px;padding:0 1px}
 <div class="app" id="app">
   <aside class="side">
     <div class="brand">
-      <span class="dot"></span><h1>Pocket Library</h1>
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1d1b16"/><circle cx="32" cy="32" r="19" fill="none" stroke="#4a4639" stroke-width="4"/><path d="M32 13a19 19 0 0 1 19 19" fill="none" stroke="#f4f1ea" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="9" fill="#d2461f"/></svg><h1>Pocket Library</h1>
       <span class="count" id="count"></span>
       <button class="iconbtn" id="syncAll" title="Check Pocket for new recordings" aria-label="Sync">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg>

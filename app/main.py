@@ -610,11 +610,6 @@ async def manifest():
     return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json")
 
 
-@app.get("/icon.svg")
-async def icon():
-    return FileResponse(STATIC_DIR / "icon.svg", media_type="image/svg+xml")
-
-
 @app.get("/healthz")
 async def healthz():
     return {"ok": True, "version": __version__, "users": len(all_users()), "recordings": len(INDEX)}
@@ -837,3 +832,21 @@ async def admin_sync_all(request: Request, full: bool = False):
                 await poll_user(u, full=full)
     spawn(run())
     return {"ok": True, "started": "full" if full else "last 7 days"}
+
+
+# ---------------------------------------------------------------- icons (keep last: catch-all path)
+ICON_FILES = {"icon.svg", "favicon-32.png", "icon-192.png", "icon-512.png",
+              "icon-maskable-512.png", "apple-touch-icon.png"}
+
+
+@app.get("/favicon.ico")
+async def favicon():
+    return FileResponse(STATIC_DIR / "favicon-32.png", media_type="image/png")
+
+
+@app.get("/{name}")
+async def icon(name: str):
+    if name not in ICON_FILES:
+        raise HTTPException(404, "not found")
+    return FileResponse(STATIC_DIR / name, media_type=mimetypes.guess_type(name)[0],
+                        headers={"Cache-Control": "public, max-age=86400"})

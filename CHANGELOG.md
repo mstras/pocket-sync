@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.1.0 — 2026-12-06
+
+### Changed
+- New Pocket Library logo: a record button inside a ring, on a dark tile. It's used in the app header, on the sign-in page, as the browser tab icon and at the top of the README.
+- Proper home-screen icons: a PNG `apple-touch-icon` for iPhone and iPad (iOS doesn't use SVG there), 192/512 px PNGs and a maskable 512 px icon for Android, and a 32 px PNG favicon for older browsers. `/favicon.ico` now answers too.
+- Screenshots in `docs/mockups/` updated with the new logo.
+
 ## v1.0.2 — 2026-12-06
 
 ### Fixed

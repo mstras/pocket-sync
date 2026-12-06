@@ -1,4 +1,6 @@
-# pocket-sync
+<p align="center"><img src="docs/logo.svg" width="96" height="96" alt="Pocket Library logo"></p>
+
+<h1 align="center">pocket-sync</h1>
 
 ![version](https://img.shields.io/github/v/release/mstras/pocket-sync?label=version) ![image](https://img.shields.io/badge/image-ghcr.io%2Fmstras%2Fpocket--sync-blue) ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -16,7 +18,7 @@ Every screen is shown under [Screenshots](#screenshots) below. They're taken fro
 
 ## Screenshots
 
-Taken from the real v1.0.0 page running against sample data (headless Chrome, desktop at 1440×900 and phone at 390×844). The files are in [`docs/mockups/`](docs/mockups).
+Taken from the real v1.1.0 page running against sample data (headless Chrome, desktop at 1440×900 and phone at 390×844). The files are in [`docs/mockups/`](docs/mockups).
 
 ### Desktop
 
@@ -86,7 +88,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.0.2`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.1.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 
