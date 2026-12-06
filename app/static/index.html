@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pocket Library</title>
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/static/features.css">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -268,12 +269,14 @@ function renderFilters(){
   const f = $("#filters");
   const pills = [`<button class="pill" data-k="all" aria-pressed="${!state.tag && !state.speaker}">All</button>`]
     .concat(state.tags.map(t=>`<button class="pill" data-k="tag" data-v="${esc(t.name)}" aria-pressed="${state.tag===t.name}"><span class="sw" style="background:${esc(t.color||"#999")}"></span>${esc(t.name)}</button>`))
-    .concat(state.speakers.slice(0,12).map(s=>`<button class="pill" data-k="speaker" data-v="${esc(s)}" aria-pressed="${state.speaker===s}">${esc(s)}</button>`));
+    .concat(state.speakers.slice(0,12).map(s=>`<button class="pill" data-k="speaker" data-v="${esc(s)}" aria-pressed="${state.speaker===s}">${esc(s)}</button>`))
+    .concat(state.list.length? [`<button class="pill sel" data-k="select" aria-pressed="${!!state.selecting}">Select</button>`] : []);
   f.innerHTML = pills.join("");
 }
 $("#filters").addEventListener("click", e => {
   const b = e.target.closest(".pill"); if (!b) return;
   const {k, v} = b.dataset;
+  if (k==="select") { PF.toggleSelect(!state.selecting); renderFilters(); return; }
   if (k==="all") { state.tag=""; state.speaker=""; }
   else if (k==="tag") state.tag = state.tag===v ? "" : v;
   else state.speaker = state.speaker===v ? "" : v;
@@ -288,8 +291,8 @@ function renderList(){
   for (const r of state.list) {
     const g = dayLabel(r.recording_at); if (g!==last) { html += `<div class="group">${esc(g)}</div>`; last=g; }
     const t = r.recording_at ? new Date(r.recording_at).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}) : "";
-    html += `<button class="item" data-id="${esc(r.id)}" aria-current="${state.cur?.id===r.id}">
-      <div class="row1"><span class="t">${highlight(r.title, state.q)}</span><span class="d">${esc(t)}</span></div>
+    html += `<button class="item" data-id="${esc(r.id)}" aria-current="${!state.selecting && state.cur?.id===r.id}"${state.selecting? ` aria-checked="${PF.selected.has(r.id)}"`:""}>
+      <div class="row1"><span class="ck"></span><span class="t">${highlight(r.title, state.q)}</span><span class="d">${esc(t)}</span></div>
       <div class="p">${highlight(r.preview, state.q)}</div>
       <div class="meta"><span class="badge">${esc(dur(r.duration))}</span>
         ${r.tags.map(x=>`<span class="tag"><span class="sw" style="background:${esc(x.color||"#999")}"></span>${esc(x.name)}</span>`).join("")}
@@ -298,7 +301,10 @@ function renderList(){
   }
   L.innerHTML = html;
 }
-$("#list").addEventListener("click", e => { const b=e.target.closest(".item"); if (b) openRec(b.dataset.id, true); });
+$("#list").addEventListener("click", e => { const b=e.target.closest(".item"); if (!b) return;
+  if (state.selecting) { const id=b.dataset.id; PF.selected.has(id)? PF.selected.delete(id) : PF.selected.add(id); b.setAttribute("aria-checked", PF.selected.has(id)); PF.drawBulk(); return; }
+  PF.view="library"; document.querySelectorAll("#nav button").forEach(x=>x.setAttribute("aria-pressed", x.dataset.v==="library"));
+  openRec(b.dataset.id, true); });
 let qt; $("#q").addEventListener("input", e => { clearTimeout(qt); qt=setTimeout(()=>{ state.q=e.target.value; loadList(); },180); });
 $("#syncAll").addEventListener("click", async e => {
   const svg = e.currentTarget.querySelector("svg"); svg.classList.add("spin");
@@ -307,9 +313,10 @@ $("#syncAll").addEventListener("click", async e => {
 });
 
 /* ---------------- detail */
-async function openRec(id, push){
+async function openRec(id, push, keepTab){
   const d = await api("/api/recordings/"+encodeURIComponent(id));
-  state.cur = d; state.tab = d.has_summary ? "summary" : "transcript";
+  const same = state.cur?.id === id;
+  state.cur = d; if (!(keepTab && same)) state.tab = d.has_summary || d.segments.length ? "summary" : "transcript";
   if (push) history.pushState({id}, "", "#"+id);
   audio.src = d.has_audio ? `/api/recordings/${encodeURIComponent(id)}/audio` : "";
   renderDetail(); renderList(); $("#app").classList.add("detail");
@@ -338,8 +345,10 @@ function renderDetail(){
         <button class="rate" id="rate">1×</button>
         <span class="time" id="time">0:00 / ${fmt(d.duration)}</span></div></div>` : ""}
       <div class="tabs" role="tablist">
-        ${d.has_summary? `<button class="tab" role="tab" data-t="summary" aria-selected="${state.tab==="summary"}">Summary</button>`:""}
+        <button class="tab" role="tab" data-t="summary" aria-selected="${state.tab==="summary"}">Summary</button>
         <button class="tab" role="tab" data-t="transcript" aria-selected="${state.tab==="transcript"}">Transcript</button>
+        ${d.segments.length? `<button class="tab" role="tab" data-t="ask" aria-selected="${state.tab==="ask"}">Ask</button>
+        <button class="tab" role="tab" data-t="infographic" aria-selected="${state.tab==="infographic"}">Infographic</button>`:""}
         ${d.gemini_md? `<button class="tab" role="tab" data-t="gemini" aria-selected="${state.tab==="gemini"}">Gemini</button>`:""}
       </div>
       <div class="body" id="body"></div>
@@ -354,6 +363,7 @@ function renderDetail(){
     catch(err){ toast(err.message); gem.disabled=false; gem.querySelector("svg").classList.remove("spin") } };
   document.querySelectorAll(".tab").forEach(t => t.onclick = () => { state.tab=t.dataset.t; document.querySelectorAll(".tab").forEach(x=>x.setAttribute("aria-selected", x===t)); renderTab(colors); });
   if (d.has_audio) wirePlayer();
+  PF.decorateDetail(d);
 }
 function md(src){
   if (!src) return "";
@@ -373,7 +383,10 @@ function md(src){
 }
 function renderTab(colors){
   const d = state.cur, B = $("#body");
-  if (state.tab==="summary") B.innerHTML = `<div class="md">${md(d.summary_md)}</div>`;
+  B.onclick = null;
+  if (state.tab==="summary") return PF.summaryTab(B, d);
+  if (state.tab==="ask") return PF.askTab(B, d);
+  if (state.tab==="infographic") return PF.infographicTab(B, d);
   else if (state.tab==="gemini") B.innerHTML = `<div class="note">Second transcript made by Gemini from the audio saved on this server. Pocket's own transcript is in the Transcript tab.</div><div class="md">${md(d.gemini_md)}</div>`;
   else {
     if (!d.segments.length) { B.innerHTML = `<div class="empty">Pocket hasn't produced a transcript for this recording yet.</div>`; return; }
@@ -382,6 +395,7 @@ function renderTab(colors){
         <button class="ts" data-s="${s.start}">${fmt(s.start)}</button>
         <div class="who"><span class="av" style="background:${colors[s.speaker]||"#999"}"></span>${esc(s.speaker)}</div>
         <div class="txt">${highlight(s.text, state.q)}</div></div>`; }).join("");
+    PF.speakerBar(B, d);
   }
   B.onclick = e => {
     const ts = e.target.closest("[data-s].ts"); if (ts) return seek(+ts.dataset.s, true);
@@ -434,8 +448,17 @@ addEventListener("resize", drawWave);
 addEventListener("keydown", e => { if (e.target.matches("input")) return;
   if (e.code==="Space" && state.cur?.has_audio){ e.preventDefault(); audio.paused?audio.play():audio.pause(); }
   if (e.key==="/"){ e.preventDefault(); $("#q").focus(); } });
-addEventListener("popstate", () => { const id = location.hash.slice(1);
-  if (id) openRec(id,false); else { $("#app").classList.remove("detail"); audio.pause(); } });
+function route(initial){
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h.startsWith("settings")) { if (h.includes("google-connected")) toast("Google Tasks connected"); if (h.includes("google-failed")) toast("Google sign-in didn't finish. Try again.");
+    history.replaceState({}, "", location.pathname); openSettings(); return false; }
+  const [v, arg] = h.split("/");
+  if (v==="ask" || v==="highlights") { PF.show(v, false, arg); return true; }
+  if (h) { PF.view="library"; openRec(h,false); return true; }
+  if (!initial) { PF.show("library", false); $("#app").classList.remove("detail"); audio.pause(); }
+  return false;
+}
+addEventListener("popstate", () => route(false));
 
 
 /* ---------------- account & settings */
@@ -465,6 +488,7 @@ async function renderSettings(){
     <div class="err-line" id="pErr"></div>
     <div class="rowbtns"><button class="btn" id="savePocket">Save</button>${m.pocket_connected?`<button class="btn danger" id="discPocket">Disconnect</button>`:""}</div>
   </section>
+  <div id="pfUser"></div>
   <section class="sec">
     <h4>Password</h4>
     <label class="field"><span>Current password</span><input type="password" id="pwCur" autocomplete="current-password"></label>
@@ -472,7 +496,7 @@ async function renderSettings(){
     <div class="err-line" id="pwErr"></div>
     <div class="rowbtns"><button class="btn ghost" id="savePw">Change password</button></div>
   </section>`;
-  if (m.is_admin) html += `
+  if (m.is_admin) html += `<div id="pfAdmin"></div>
   <section class="sec">
     <h4>Users</h4>
     <p class="help">Each person signs in with their own account, connects their own Pocket, and sees only their own recordings.</p>
@@ -502,6 +526,7 @@ async function renderSettings(){
     try { await api("/api/me/password", jsonOpts("POST",{current:$("#pwCur").value, new:$("#pwNew").value})); $("#pwCur").value=$("#pwNew").value=""; $("#pwErr").textContent=""; toast("Password changed. Other devices are signed out."); }
     catch(err){ $("#pwErr").textContent = err.message; }
   };
+  PF.renderSettings(m);
   if (m.is_admin) { renderUsers();
     $("#addUser").onclick = async () => {
       try { await api("/api/users", jsonOpts("POST",{username:$("#nuName").value, password:$("#nuPw").value, is_admin:$("#nuAdmin").checked}));
@@ -533,9 +558,12 @@ async function renderUsers(){
   };
 }
 
-loadMe();
-loadList().then(()=>{ const id=location.hash.slice(1); if (id) openRec(id,false); else if (matchMedia("(min-width:821px)").matches && state.list[0]) openRec(state.list[0].id,false); });
-setInterval(()=>{ if (document.visibilityState==="visible") loadList() }, 60000);
+addEventListener("load", () => {
+  PF.initNav(); loadMe();
+  loadList().then(()=>{ if (!route(true) && matchMedia("(min-width:821px)").matches && state.list[0]) openRec(state.list[0].id,false); });
+  setInterval(()=>{ if (document.visibilityState==="visible" && !state.selecting) loadList() }, 60000);
+});
 </script>
+<script src="/static/features.js"></script>
 </body>
 </html>

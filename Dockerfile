@@ -9,6 +9,9 @@ LABEL org.opencontainers.image.title="pocket-sync" \
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
+# DejaVu fonts give PDF exports full Unicode (accents, ✓ ☐, non-Latin names)
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app/ app/

@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.2.0 — 2026-12-06
+
+Pocket's Pro features, self-hosted. Every AI feature runs on Gemini or your own Ollama, chosen per feature in Settings → AI.
+
+### Added
+- **Ask Pocket:** chat about one recording or your whole library, with citations that jump to the exact moment. Unlimited.
+- **Deep Research:** plans several searches across your recordings and writes a cited report with findings, a timeline and open questions.
+- **Infographics:** a one-page visual summary of any recording or research report, printable or saveable as PDF.
+- **90 built-in summary templates** in 12 categories, plus your own custom templates. Summaries are kept forever and are searchable.
+- **Automatic speaker names** from the conversation, plus naming speakers by hand from the transcript.
+- **Action items:** Pocket's list plus items found by AI, with send-to-app buttons and a label showing where each was sent.
+- **Task and notes apps:** Todoist, Google Tasks (OAuth), Linear, Asana, ClickUp, Notion and Google Keep (Workspace only). Send by hand or automatically; nothing is sent twice.
+- **Emailed summaries** of new recordings and **Daily Highlights** at your chosen hour, through your own SMTP server.
+- **Exports:** PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON and audio, plus bulk ZIP export of any selection. No branding.
+- **Automations** for new recordings: speaker names, a summary template, a Gemini transcript, sending to apps, email. They only run on recordings made after they're switched on.
+- New Library / Ask / Highlights navigation, and Settings sections for summaries, email, apps and templates; admins also get AI, email server and Google.
+
+### Changed
+- The Docker image now includes DejaVu fonts, so PDFs handle accents, symbols and non-Latin names.
+- Screenshots and README rewritten for the new features.
+
+### Not possible
+- Live transcription while recording: that happens on Pocket's device and app.
+
 ## v1.1.0 — 2026-12-06
 
 ### Changed

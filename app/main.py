@@ -31,7 +31,7 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from . import __version__
-from .render import (find_audio, folder_for, gemini_transcribe_sync, render_summaries,
+from .render import (find_audio, folder_for, gemini_transcribe_sync, named_segments, render_summaries,
                      render_transcript, segments, write_text)
 
 # ---------------------------------------------------------------- config
@@ -62,6 +62,7 @@ USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{1,31}$")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("pocket-sync")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # don't log every outgoing request
 
 # ---------------------------------------------------------------- database
 def db() -> sqlite3.Connection:
@@ -343,6 +344,8 @@ async def sync_recording(u: dict, rec_id: str, force: bool = False, listed: dict
 
         put_state(uid, rec_id, rec.get("updated_at"), str(folder), bool(audio), gemini_done)
         index_folder(uid, folder)
+        from .features import post_sync
+        spawn(post_sync(u["id"], rec_id))
         log.info("[%s] synced %s -> %s", u["username"], rec_id, folder.relative_to(DATA_DIR))
 
 
@@ -400,8 +403,10 @@ def index_folder(uid: int, folder: Path):
         rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
     except Exception:
         return
-    segs = segments(rec)
+    segs = named_segments(rec, folder)
     summary = (folder / "summary.md").read_text(encoding="utf-8") if (folder / "summary.md").exists() else ""
+    extra = " ".join(p.read_text(encoding="utf-8") for p in (folder / "summaries").glob("*.md")) \
+        if (folder / "summaries").is_dir() else ""
     speakers = sorted({s["speaker"] for s in segs})
     INDEX[(uid, rec["id"])] = {
         "id": rec["id"], "title": rec.get("title") or "Untitled",
@@ -411,10 +416,11 @@ def index_folder(uid: int, folder: Path):
         "speakers": speakers, "_folder": str(folder),
         "has_audio": find_audio(folder) is not None,
         "has_gemini": (folder / "transcript.gemini.md").exists(),
-        "has_summary": bool(summary.strip()),
+        "has_summary": bool(summary.strip()) or bool(extra.strip()),
+        "has_infographic": (folder / "infographic.json").exists(),
         "preview": next((l.strip() for l in summary.splitlines()[1:] if l.strip() and not l.startswith("#")),
                         segs[0]["text"] if segs else ""),
-        "_search": " ".join([rec.get("title") or "", summary, " ".join(speakers),
+        "_search": " ".join([rec.get("title") or "", summary, extra, " ".join(speakers),
                              " ".join(t.get("name") or "" for t in rec.get("tags") or []),
                              " ".join(s["text"] for s in segs)]).lower(),
     }
@@ -503,12 +509,17 @@ async def lifespan(_: FastAPI):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     USERS_DIR.mkdir(parents=True, exist_ok=True)
     init_db()
+    from .features import init_feature_tables
+    from .delivery import scheduler
+    init_feature_tables()
     bootstrap()
     build_index()
     client = httpx.AsyncClient(timeout=60)
     task = asyncio.create_task(poller())
+    sched = asyncio.create_task(scheduler())
     yield
     task.cancel()
+    sched.cancel()
     await client.aclose()
 
 
@@ -767,7 +778,7 @@ async def api_detail(request: Request, rec_id: str):
     rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
     read = lambda n: (folder / n).read_text(encoding="utf-8") if (folder / n).exists() else None
     state = get_state(u["id"], rec_id)
-    return {**public(e), "segments": segments(rec), "summary_md": read("summary.md"),
+    return {**public(e), "segments": named_segments(rec, folder), "summary_md": read("summary.md"),
             "gemini_md": read("transcript.gemini.md"), "synced_at": state["synced_at"] if state else None}
 
 
@@ -832,6 +843,21 @@ async def admin_sync_all(request: Request, full: bool = False):
                 await poll_user(u, full=full)
     spawn(run())
     return {"ok": True, "started": "full" if full else "last 7 days"}
+
+
+# ---------------------------------------------------------------- feature routers
+from . import delivery as _delivery, features as _features, integrations as _integrations  # noqa: E402
+
+app.include_router(_features.router)
+app.include_router(_delivery.router)
+app.include_router(_integrations.router)
+
+
+@app.get("/static/{name}")
+async def static_file(name: str):
+    if not re.fullmatch(r"[a-z0-9-]+\.(js|css)", name) or not (STATIC_DIR / name).is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(STATIC_DIR / name, headers={"Cache-Control": "no-cache"})
 
 
 # ---------------------------------------------------------------- icons (keep last: catch-all path)

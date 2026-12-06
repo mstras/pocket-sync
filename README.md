@@ -4,91 +4,161 @@
 
 ![version](https://img.shields.io/github/v/release/mstras/pocket-sync?label=version) ![image](https://img.shields.io/badge/image-ghcr.io%2Fmstras%2Fpocket--sync-blue) ![license](https://img.shields.io/badge/license-MIT-green)
 
-Mirrors Pocket AI recordings to your own server: audio, Pocket's transcript, summaries and action items, plus the raw JSON. It includes **Pocket Library**, a web page for browsing, searching and playing recordings on desktop and phone. It supports **multiple users**: each person signs in with their own account, connects their own Pocket, and sees only their own recordings.
+pocket-sync copies your Pocket AI recordings to your own server (audio, transcript, summaries, action items and the raw JSON) and adds **Pocket Library**: a web app for desktop and phone with the features of Pocket's Pro plan, running on your hardware. Several people can share one install, and each sees only their own recordings.
 
-![Desktop — transcript view](docs/mockups/desktop-transcript-light.png)
+![Desktop — summary](docs/mockups/desktop-summary-light.png)
 
-<p>
-  <img src="docs/mockups/phone-library-light.png" width="250" alt="Phone — library">
-  <img src="docs/mockups/phone-transcript-light.png" width="250" alt="Phone — transcript">
-  <img src="docs/mockups/phone-settings-light.png" width="250" alt="Phone — settings">
-</p>
+## Pocket Pro features, self-hosted
 
-Every screen is shown under [Screenshots](#screenshots) below. They're taken from the real page running against sample data.
+| Pocket Pro feature | In Pocket Library |
+|---|---|
+| Highest-accuracy transcription | Pocket's transcript is always saved. Optionally, a second transcript from **Gemini**, per recording or automatically. |
+| Live transcription while recording | **Not possible.** Recording and live transcription happen on Pocket's device and app. |
+| Speakers named automatically | **Name with AI** works out names from the conversation; you can also type names yourself. It can run automatically on new recordings. |
+| Ask Pocket, unlimited, with Deep Research and infographics | **Ask** about one recording or your whole library, with citations that jump to the exact moment. **Deep Research** plans several searches and writes a cited report. **Infographics** for any recording or report. No limits. |
+| Summaries kept forever | Everything is stored on your server, forever. |
+| 80+ summary templates, plus your own | **90 built-in templates** in 12 categories (meetings, sales, lending, legal, product, learning, personal…), plus your own. One can run automatically on every new recording. |
+| Summaries emailed to you | Through your own SMTP server, for each new recording. |
+| Daily Highlights | A daily digest at the hour you choose, in the app and by email. |
+| Exports: PDF, DOCX, Markdown, bulk export, no branding | PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON and audio. Bulk **ZIP** export of any selection. No branding. |
+| Task and notes apps | **Todoist, Google Tasks, Linear, Asana, ClickUp, Notion** and **Google Keep** (Workspace accounts only). Send action items by hand, or automatically for every new recording. |
+
+All AI features run on **Gemini** or your own **Ollama**, chosen per feature by an admin.
 
 ## Screenshots
 
-Taken from the real v1.1.0 page running against sample data (headless Chrome, desktop at 1440×900 and phone at 390×844). The files are in [`docs/mockups/`](docs/mockups).
+Taken from the real v1.2.0 app running against sample data (headless Chrome; desktop at 1440×900, phone at 390×844). The files are in [`docs/mockups/`](docs/mockups).
 
 ### Desktop
 
 | Summary — light | Summary — dark |
-|---|---|
-| <img src="docs/mockups/desktop-summary-light.png" alt="Desktop summary, light"> | <img src="docs/mockups/desktop-summary-dark.png" alt="Desktop summary, dark"> |
+| --- | --- |
+| <img src="docs/mockups/desktop-summary-light.png" alt="Summary — light"> | <img src="docs/mockups/desktop-summary-dark.png" alt="Summary — dark"> |
 
-| Transcript (follows playback) | Search |
-|---|---|
-| <img src="docs/mockups/desktop-transcript-light.png" alt="Desktop transcript"> | <img src="docs/mockups/desktop-search-light.png" alt="Desktop search results"> |
+| Summary templates | Transcript with speaker names |
+| --- | --- |
+| <img src="docs/mockups/desktop-templates-light.png" alt="Summary templates"> | <img src="docs/mockups/desktop-transcript-light.png" alt="Transcript with speaker names"> |
 
-| Settings | Users (admin) |
-|---|---|
-| <img src="docs/mockups/desktop-settings-light.png" alt="Desktop settings"> | <img src="docs/mockups/desktop-users-light.png" alt="Desktop users admin"> |
+| Ask Pocket — library | Deep Research |
+| --- | --- |
+| <img src="docs/mockups/desktop-ask-light.png" alt="Ask Pocket — library"> | <img src="docs/mockups/desktop-research-light.png" alt="Deep Research"> |
+
+| Ask about one recording | Infographic |
+| --- | --- |
+| <img src="docs/mockups/desktop-ask-recording-light.png" alt="Ask about one recording"> | <img src="docs/mockups/desktop-infographic-light.png" alt="Infographic"> |
+
+| Daily Highlights | Search |
+| --- | --- |
+| <img src="docs/mockups/desktop-highlights-light.png" alt="Daily Highlights"> | <img src="docs/mockups/desktop-search-light.png" alt="Search"> |
+
+| Export | Bulk export |
+| --- | --- |
+| <img src="docs/mockups/desktop-export-light.png" alt="Export"> | <img src="docs/mockups/desktop-bulk-export-light.png" alt="Bulk export"> |
+
+| Settings | Task & notes apps |
+| --- | --- |
+| <img src="docs/mockups/desktop-settings-light.png" alt="Settings"> | <img src="docs/mockups/desktop-integrations-light.png" alt="Task & notes apps"> |
+
+| AI, email & Google (admin) | Users (admin) |
+| --- | --- |
+| <img src="docs/mockups/desktop-ai-admin-light.png" alt="AI, email & Google (admin)"> | <img src="docs/mockups/desktop-users-light.png" alt="Users (admin)"> |
 
 | Sign in |
-|---|
-| <img src="docs/mockups/desktop-login-light.png" alt="Desktop sign-in" width="720"> |
+| --- |
+| <img src="docs/mockups/desktop-login-light.png" alt="Sign in"> |
 
 ### Phone
 
 | Library — light | Library — dark | Connect your Pocket |
-|---|---|---|
-| <img src="docs/mockups/phone-library-light.png" alt="Phone library, light" width="260"> | <img src="docs/mockups/phone-library-dark.png" alt="Phone library, dark" width="260"> | <img src="docs/mockups/phone-connect-light.png" alt="Phone connect prompt" width="260"> |
+| --- | --- | --- |
+| <img src="docs/mockups/phone-library-light.png" alt="Library — light" width="240"> | <img src="docs/mockups/phone-library-dark.png" alt="Library — dark" width="240"> | <img src="docs/mockups/phone-connect-light.png" alt="Connect your Pocket" width="240"> |
 
 | Summary — light | Summary — dark | Transcript — light | Transcript — dark |
-|---|---|---|---|
-| <img src="docs/mockups/phone-summary-light.png" alt="Phone summary, light" width="200"> | <img src="docs/mockups/phone-summary-dark.png" alt="Phone summary, dark" width="200"> | <img src="docs/mockups/phone-transcript-light.png" alt="Phone transcript, light" width="200"> | <img src="docs/mockups/phone-transcript-dark.png" alt="Phone transcript, dark" width="200"> |
+| --- | --- | --- | --- |
+| <img src="docs/mockups/phone-summary-light.png" alt="Summary — light" width="180"> | <img src="docs/mockups/phone-summary-dark.png" alt="Summary — dark" width="180"> | <img src="docs/mockups/phone-transcript-light.png" alt="Transcript — light" width="180"> | <img src="docs/mockups/phone-transcript-dark.png" alt="Transcript — dark" width="180"> |
 
-| Settings — light | Settings — dark | Users (admin) |
-|---|---|---|
-| <img src="docs/mockups/phone-settings-light.png" alt="Phone settings, light" width="260"> | <img src="docs/mockups/phone-settings-dark.png" alt="Phone settings, dark" width="260"> | <img src="docs/mockups/phone-users-light.png" alt="Phone users admin" width="260"> |
+| Ask Pocket | Infographic | Daily Highlights |
+| --- | --- | --- |
+| <img src="docs/mockups/phone-ask-light.png" alt="Ask Pocket" width="240"> | <img src="docs/mockups/phone-infographic-light.png" alt="Infographic" width="240"> | <img src="docs/mockups/phone-highlights-light.png" alt="Daily Highlights" width="240"> |
+
+| Settings — light | Settings — dark |
+| --- | --- |
+| <img src="docs/mockups/phone-settings-light.png" alt="Settings — light" width="240"> | <img src="docs/mockups/phone-settings-dark.png" alt="Settings — dark" width="240"> |
 
 ## Users
 
-- **Accounts:** username and password, with passwords stored as scrypt hashes. Sessions last `SESSION_DAYS` (30 by default) in a signed HttpOnly cookie. Changing or resetting a password signs that user out everywhere else.
-- **Your own Pocket:** each user pastes their own Pocket API key under **Settings → Pocket connection**. pocket-sync checks the key with Pocket before saving it, then starts copying that user's history. The key is never shown again in full.
-- **One webhook URL for everyone:** each user adds `https://<your-host>/webhook` in their own Pocket app and saves the signing secret in Settings. Every Pocket webhook has its own secret, so the signature tells pocket-sync which user a delivery belongs to.
-- **Admins** (in **Settings → Users**) can add users, reset passwords, and make or remove admins. A removed user's files are moved to `data/removed-users/`, never deleted. Admins can't demote or delete themselves.
-- **Separate data:** every API call is scoped to the signed-in user. Opening another user's recording returns 404.
+- **Accounts:** username and password, stored as scrypt hashes, with signed sessions. Changing or resetting a password signs that user out everywhere else.
+- **Separate libraries:** each user connects their own Pocket API key (checked with Pocket before saving) and sees only their own recordings, chats, highlights and app connections.
+- **One webhook URL for everyone:** each person's webhook secret identifies whose recording a delivery belongs to.
+- **Admins** add users, reset passwords, make or remove admins, and remove users. A removed user's files are kept in `data/removed-users/`.
 
-## Pocket Library (web page)
+## Using Pocket Library
 
-- **Library:** recordings grouped by day, with full-text search across titles, transcripts, summaries, speakers and tags (press `/` to jump to the search box). Filter pills for tags and speakers.
-- **Recording view:** play the audio with ±15 s skips and 0.75–2× speed, then use the tabs:
-  - **Summary:** Pocket's summary and action-item checklist.
-  - **Transcript:** Pocket's transcript. Click a timestamp to jump there; the current line is highlighted and follows playback.
-  - **Gemini:** the second transcript, when there is one.
-- **Actions:** re-sync one recording, run Gemini on it, download the audio, or check Pocket for new recordings.
-- **Phone:** a full-screen list that opens into a recording view with the player pinned to the bottom. You can add it to your home screen and it opens like an app. Light and dark mode follow your system setting.
+- **Library:** recordings grouped by day, full-text search across titles, transcripts, summaries and speakers, and tag and speaker filters. **Select** lets you pick recordings for a bulk ZIP export.
+- **Summary tab:** Pocket's summary plus any you've written with a template, as tabs. **New summary** offers 90 templates. Below the summary is an action-item list: **Find with AI** adds items Pocket missed, and each item, or all of them, can be sent to a connected app. A label shows where each item has already been sent.
+- **Transcript tab:** click any line to play from there; the current line follows playback. The speaker chips at the top let you type names or use **Name with AI**. Names you type are never overwritten.
+- **Ask tab:** a chat about one recording. Citations like `1 · 11:26` jump to that moment.
+- **Infographic tab:** a one-page visual summary (key numbers, highlights, timeline, a quote, people, next steps) that you can print or save as PDF.
+- **Ask** (top nav): chat across your whole library. **Deep Research** plans 4–6 searches, reads the matching passages, and writes a report with findings, a timeline, open questions and citations. Any answer can become an infographic.
+- **Highlights** (top nav): your Daily Highlights by day. **Write highlights** makes today's or yesterday's on demand.
+- **Export:** PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON or the original audio, with or without the transcript.
+- **Send:** one task per action item (Todoist, Google Tasks, Linear, Asana, ClickUp), or one page per recording with the summary and a checklist (Notion, Google Keep).
+
+## Setting up AI, email and apps
+
+### AI (admin: Settings → AI)
+
+- **Gemini:** set `GEMINI_API_KEY` in `.env`, and optionally `GEMINI_MODEL`. Gemini handles long recordings in one pass.
+- **Ollama:** enter its URL (for example `http://ollama:11434`) and a model (for example `llama3.1:8b`). It's free and private. Long recordings are condensed chunk by chunk first, so it's slower and less precise.
+- **Per feature:** choose Gemini or Ollama separately for summaries, speaker names, Ask, Deep Research, infographics, Daily Highlights and action-item extraction. **Test** buttons check each provider.
+
+### Automations (each user: Settings → Summaries & automation)
+
+These are speaker naming, a summary template for every new recording, and a Gemini transcript for every new recording. To avoid a flood of AI calls and emails when someone connects an account with years of history, automations only run on recordings made **after** they were switched on.
+
+### Email (admin: Settings → Email server; each user: Settings → Email & Daily Highlights)
+
+The admin adds an SMTP server: for Gmail that's `smtp.gmail.com`, port 587, STARTTLS and an [app password](https://myaccount.google.com/apppasswords). The admin also sets the **public URL** of the app, which is used for "Open in Pocket Library" links in emails and tasks. Each user then sets their own address, turns on summary emails and/or Daily Highlights, and picks the hour and time zone.
+
+### Task & notes apps (each user: Settings → Task & notes apps)
+
+| App | What you need | What gets sent |
+|---|---|---|
+| Todoist | API token (Settings → Integrations → Developer); optionally a project | One task per action item |
+| Linear | Personal API key; a team | One issue per action item |
+| Asana | Personal access token; a workspace, optionally a project | One task per action item, assigned to you |
+| ClickUp | API token and the list's URL | One task per action item |
+| Google Tasks | Click **Connect with Google** (the admin adds a Google OAuth client once, under Settings → Google) | One task per action item |
+| Notion | An integration secret, plus the database's URL (share the database with the integration first) | One page per recording: summary plus a to-do list |
+| Google Keep | **Google Workspace only.** The admin adds a service account with domain-wide delegation for `https://www.googleapis.com/auth/keep`, and each user enters their Workspace email | One note per recording: a checklist, or the summary |
+
+Turn on **Send automatically** on any app to send new recordings' action items (or a page) as they arrive. Nothing is sent twice.
 
 ## Layout on disk
 
 ```
 data/
-  users/
-    alice/
-      recordings/2026/2026-11-27_Team-sync_ab12cd34/
-        audio.m4a  transcript.md  transcript.gemini.md  summary.md  recording.json
-      deleted/              # recordings deleted in Pocket get moved here, never removed
-    bob/ …
-  removed-users/            # files of users an admin removed
-  state.db                  # users, sessions secret, sync state
+  users/<username>/recordings/2026/2026-11-27_Team-sync_ab12cd34/
+    audio.m4a             # original audio
+    transcript.md         # Pocket's transcript
+    transcript.gemini.md  # Gemini transcript (optional)
+    summary.md            # Pocket's summary
+    summaries/            # template summaries: <template>.md + index.json
+    speakers.json         # names you or the AI gave each speaker
+    actions.json          # action items found by AI
+    infographic.json
+    recording.json        # full API response
+  users/<username>/deleted/   # recordings deleted in Pocket (moved, never removed)
+  removed-users/              # files of users an admin removed
+  exports/<username>/         # bulk-export ZIPs, deleted after a day
+  state.db                    # users, settings, chats, highlights, app connections
 ```
 
 ## Setup
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.1.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.2.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 
@@ -128,32 +198,30 @@ To upgrade, bump the tag in `docker-compose.yml` and redeploy. Changes are liste
 
 There's nothing to do by hand. On first start, the admin account is created from `ADMIN_USERNAME`/`UI_PASSWORD`/`POCKET_API_KEY`/`POCKET_WEBHOOK_SECRET`, and your existing `data/recordings` and `data/deleted` move into `data/users/<admin>/`. The login page now asks for a username as well as the password. After the first start, the env values above are only defaults; changes in Settings take precedence.
 
-## Endpoints
+## API
 
-| Endpoint | Auth | Purpose |
-|---|---|---|
-| `GET /` | session | Pocket Library web page |
-| `GET /api/recordings` | session | List and search your recordings (`q`, `tag`, `speaker`, `date_from`, `date_to`) |
-| `GET /api/recordings/{id}` | session | Detail: transcript segments, summary, Gemini transcript |
-| `GET /api/recordings/{id}/audio` | session | Audio stream (supports seeking) |
-| `POST /api/recordings/{id}/sync` · `/gemini` | session | Re-sync one recording / run Gemini on it |
-| `GET /api/me` · `PUT/DELETE /api/me/pocket` · `POST /api/me/password` | session | Your account, Pocket connection and password |
-| `GET/POST /api/users` · `PATCH/DELETE /api/users/{id}` | admin | Manage users |
-| `POST /webhook` | HMAC | Pocket webhooks; the signature picks the user, duplicate deliveries are ignored |
-| `POST /sync[?full=true]` | admin session or `Bearer $ADMIN_TOKEN` | Sync every connected user |
-| `GET /healthz` | none | Status |
+Everything the app does goes through a JSON API that you can call yourself with a session cookie.
 
-Requests that change things only accept JSON bodies, and login is rate-limited (10 failures per IP per 10 minutes).
+| Area | Endpoints |
+|---|---|
+| Recordings | `GET /api/recordings` (`q`, `tag`, `speaker`, `date_from`, `date_to`), `GET /api/recordings/{id}`, `GET …/audio`, `POST …/sync`, `POST …/gemini` |
+| Summaries | `GET /api/templates`, `POST/PUT/DELETE /api/templates[/{id}]`, `GET/POST …/summaries`, `DELETE …/summaries/{template}` |
+| Speakers & actions | `GET/PUT …/speakers`, `POST …/speakers/auto`, `GET …/actions`, `POST …/actions/extract` |
+| Ask | `GET/POST /api/chats`, `GET/DELETE /api/chats/{id}`, `POST /api/chats/{id}/messages` (`mode`: `ask` or `research`), `POST …/messages/{mid}/infographic` |
+| Infographics & highlights | `GET/POST …/infographic`, `GET/POST /api/highlights` |
+| Export | `GET …/export/{pdf,docx,md,txt,srt,vtt,json,audio}`, `POST /api/export` (bulk ZIP), `GET /api/exports/{file}` |
+| Apps | `GET /api/integrations`, `PUT/DELETE /api/integrations/{app}`, `POST …/send`, Google OAuth at `/api/integrations/google/start` |
+| Settings | `GET/PUT /api/settings`, `POST /api/email/test`; admin: `/api/admin/ai`, `/api/admin/email`, `/api/admin/google`, `/api/users` |
+| Jobs | Long tasks return `{"job": id}`; poll `GET /api/jobs/{id}` |
+| Sync | `POST /webhook` (HMAC; the signature identifies the user), `POST /sync[?full=true]` (admin session or `Bearer $ADMIN_TOKEN`), `GET /healthz` |
 
-## Gemini re-transcription
-
-`GEMINI_API_KEY` is set once by the server owner and shared by all users. With it set, every recording gets a **Gemini** button. Set `TRANSCRIBE_WITH=gemini` as well to run it automatically on every new recording. Pocket's own transcript is always kept.
+Requests that change things only accept JSON bodies, and failed sign-ins are rate-limited (10 per IP per 10 minutes).
 
 ## Notes
 
-- Pocket API keys are stored in `state.db`. Keep the `data` folder private, and back it up like any other secret store.
-- Some details aren't in Pocket's docs: the audio format, the timestamp units, and the shape of the summary data. The code handles the likely variants and always writes the raw `recording.json`. If a summary comes out empty for real recordings, send me one `recording.json` and I'll adjust the parser.
-- If an audio file goes missing on disk, the next poll downloads it again.
+- Pocket API keys, app tokens and the SMTP password are stored in `state.db`. Keep the `data` folder private and back it up like any other secret store.
+- AI output is only as good as the model and the transcript. Summaries are told to use only what's in the recording and to say "Not discussed" rather than guess, but check anything important.
+- Some details aren't in Pocket's docs: the audio format, the timestamp units, and the shape of the summary data. The code handles the likely variants and always writes the raw `recording.json`. If something looks wrong, open an issue and attach that file.
 
 ## License
 

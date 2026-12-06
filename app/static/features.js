@@ -1,0 +1,509 @@
+/* Pocket Library — Ask, Deep Research, Highlights, summary templates, speakers, action items,
+   infographics, exports, integrations and their settings. Uses globals from index.html:
+   $, esc, fmt, dur, api, toast, md, state, openRec, seek, jsonOpts, ago, ME, loadList, renderList. */
+(() => {
+const PF = window.PF = {};
+const I = {
+  spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M12 3v12M7 8l5-5 5 5"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
+  lib: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>',
+};
+const enc = encodeURIComponent;
+
+/* ---------------- jobs */
+PF.job = async (path, body, onProgress) => {
+  const { job } = await api(path, jsonOpts("POST", body || {}));
+  for (;;) {
+    await new Promise(r => setTimeout(r, 700));
+    const j = await api(`/api/jobs/${job}`);
+    if (onProgress) onProgress(j.progress);
+    if (j.status === "done") return j.result;
+    if (j.status === "error") throw new Error(j.error || "Something went wrong");
+  }
+};
+const working = text => `<div class="working"><i></i><span>${esc(text)}</span></div>`;
+
+/* ---------------- markdown with tables + citations */
+PF.md = (src, cites) => {
+  let html = md2(src || "");
+  if (cites) html = html.replace(/\[(\d{1,3})(?:\s*@\s*(\d{1,2}:\d{2}(?::\d{2})?))?\]/g, (m, n, t) =>
+    `<button class="cite" data-n="${n}"${t ? ` data-t="${t}"` : ""} title="Source ${n}${t ? " at " + t : ""}">${n}${t ? " · " + t : ""}</button>`);
+  return html;
+};
+function md2(src) {
+  // tables and numbered lists on top of index.html's md()
+  const lines = src.split("\n"), out = []; let buf = [];
+  const flush = () => { if (buf.length) { out.push(md(buf.join("\n"))); buf = []; } };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s*\|.*\|\s*$/.test(l)) {
+      flush(); const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { rows.push(lines[i]); i++; } i--;
+      const cells = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+      const body = rows.filter(r => !cells(r).every(c => /^:?-{2,}:?$/.test(c)));
+      const [h, ...rest] = body.map(cells);
+      out.push(`<table><thead><tr>${(h || []).map(c => `<th>${inl(c)}</th>`).join("")}</tr></thead><tbody>${rest.map(r => `<tr>${r.map(c => `<td>${inl(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`);
+    } else if (/^\s*\d+[.)] /.test(l)) {
+      flush(); const items = [];
+      while (i < lines.length && /^\s*\d+[.)] /.test(lines[i])) { items.push(lines[i].replace(/^\s*\d+[.)] /, "")); i++; } i--;
+      out.push(`<ol>${items.map(x => `<li>${inl(x)}</li>`).join("")}</ol>`);
+    } else buf.push(l);
+  }
+  flush();
+  return `<div class="md">${out.join("")}</div>`;
+}
+const inl = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>");
+
+/* ---------------- popover menus */
+function menu(anchor, html, onClick) {
+  document.querySelectorAll(".menu.on").forEach(m => m.classList.remove("on"));
+  let m = anchor.parentElement.querySelector(".menu");
+  if (!m) { m = document.createElement("div"); m.className = "menu"; anchor.parentElement.appendChild(m); }
+  m.innerHTML = html; m.classList.add("on");
+  m.onclick = e => { const b = e.target.closest("[data-v]"); if (b) { m.classList.remove("on"); onClick(b.dataset.v, b, m); } };
+  setTimeout(() => document.addEventListener("click", function off(e) { if (!m.contains(e.target) && e.target !== anchor) { m.classList.remove("on"); document.removeEventListener("click", off); } }), 0);
+  return m;
+}
+
+/* ---------------- shared data */
+let TEMPLATES = null, INTEGS = null, SETTINGS = null;
+PF.templates = async (fresh) => (TEMPLATES = (!fresh && TEMPLATES) || await api("/api/templates"));
+PF.integs = async (fresh) => (INTEGS = (!fresh && INTEGS) || (await api("/api/integrations")).providers);
+PF.settings = async (fresh) => (SETTINGS = (!fresh && SETTINGS) || await api("/api/settings"));
+function templateSelect(list, selected, empty) {
+  const cats = {}; list.forEach(t => (cats[t.category] = cats[t.category] || []).push(t));
+  return (empty ? `<option value="">${esc(empty)}</option>` : "") + Object.entries(cats).map(([c, ts]) =>
+    `<optgroup label="${esc(c)}">${ts.map(t => `<option value="${esc(t.id)}"${t.id === selected ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</optgroup>`).join("");
+}
+
+/* ---------------- nav: Library / Ask / Highlights */
+PF.view = "library";
+PF.initNav = () => {
+  const nav = document.createElement("div"); nav.className = "nav"; nav.id = "nav";
+  nav.innerHTML = `<button data-v="library" aria-pressed="true">${I.lib}Library</button><button data-v="ask" aria-pressed="false">${I.chat}Ask</button><button data-v="highlights" aria-pressed="false">${I.sun}Highlights</button>`;
+  document.querySelector(".brand").after(nav);
+  nav.onclick = e => { const b = e.target.closest("button"); if (b) PF.show(b.dataset.v, true); };
+  const bulk = document.createElement("div"); bulk.className = "bulkbar"; bulk.id = "bulkbar";
+  document.querySelector(".side").appendChild(bulk);
+};
+PF.show = (v, push, arg) => {
+  PF.view = v;
+  document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v));
+  if (v === "library") {
+    if (push) history.pushState({}, "", location.pathname);
+    if (state.cur) { openRec(state.cur.id, false); } else { $("#main").innerHTML = `<div class="placeholder"><div><div class="big">Pick a recording</div>Audio, transcript and summary are all stored on this server.</div></div>`; $("#app").classList.remove("detail"); }
+    return;
+  }
+  audio.pause();
+  if (push) history.pushState({ v }, "", "#" + v + (arg ? "/" + arg : ""));
+  $("#app").classList.add("detail");
+  if (v === "ask") PF.askView(arg); else PF.highlightsView(arg);
+};
+const backBtn = `<button class="back" data-back><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>Library</button>`;
+function wireBack(root) { root.querySelectorAll("[data-back]").forEach(b => b.onclick = () => PF.show("library", true)); }
+
+/* ---------------- recording header extras: Export + Send */
+PF.decorateDetail = async (d) => {
+  const acts = document.querySelector(".dhead .actions"); if (!acts) return;
+  const dl = acts.querySelector("a[download]"); if (dl) dl.remove();
+  const ex = document.createElement("span"); ex.className = "menuwrap";
+  ex.innerHTML = `<button class="iconbtn" title="Export">${I.down}<span class="lbl">Export</span></button>`;
+  acts.appendChild(ex);
+  ex.firstChild.onclick = e => menu(e.currentTarget, `
+    <button data-v="pdf">PDF<small>.pdf</small></button><button data-v="docx">Word<small>.docx</small></button>
+    <button data-v="md">Markdown<small>.md</small></button><button data-v="txt">Plain text<small>.txt</small></button>
+    <hr><button data-v="srt">Subtitles<small>.srt</small></button><button data-v="vtt">Subtitles<small>.vtt</small></button>
+    ${d.has_audio ? `<button data-v="audio">Audio<small>original</small></button>` : ""}<button data-v="json">Raw data<small>.json</small></button>
+    <hr><label><input type="checkbox" id="exTr" checked> Include transcript</label>`,
+    (fmt, b, m) => { const tr = m.querySelector("#exTr")?.checked ? 1 : 0; location.href = `/api/recordings/${enc(d.id)}/export/${fmt}?transcript=${tr}`; });
+  const ints = (await PF.integs()).filter(p => p.connected);
+  if (ints.length) {
+    const sd = document.createElement("span"); sd.className = "menuwrap";
+    sd.innerHTML = `<button class="iconbtn" title="Send to an app">${I.share}<span class="lbl">Send</span></button>`;
+    acts.appendChild(sd);
+    sd.firstChild.onclick = e => menu(e.currentTarget, ints.map(p => `<button data-v="${p.id}">${esc(p.name)}<small>${p.kind === "notes" ? "page" : "tasks"}</small></button>`).join(""),
+      async prov => { try { const r = await api(`/api/recordings/${enc(d.id)}/send`, jsonOpts("POST", { provider: prov }));
+        const name = ints.find(p => p.id === prov).name;
+        toast(r.link ? `Created a ${name} page` : r.sent ? `Sent ${r.sent} task${r.sent > 1 ? "s" : ""} to ${name}` : r.skipped ? `Already in ${name}` : "No open action items to send");
+        if (state.tab === "summary") PF.summaryTab($("#body"), d); } catch (err) { toast(err.message); } });
+  }
+};
+
+/* ---------------- Summary tab */
+PF.summaryTab = async (B, d) => {
+  B.innerHTML = working("Loading…");
+  const [S, A, T, ints] = await Promise.all([api(`/api/recordings/${enc(d.id)}/summaries`), api(`/api/recordings/${enc(d.id)}/actions`), PF.templates(), PF.integs()]);
+  if (state.cur?.id !== d.id || state.tab !== "summary") return;
+  // Pocket's summary ends with its own action-item list; the interactive list below replaces it
+  const pocketMd = S.pocket ? S.pocket.replace(/^# .*\n/, "").replace(/(^|\n)## Action items\n[\s\S]*?(?=\n## |$)/i, "") : "";
+  const opts = [...(S.pocket ? [{ id: "pocket", name: "Pocket", md: pocketMd }] : []),
+    ...S.summaries.map(s => ({ id: s.template_id, name: s.name, md: s.markdown, meta: s }))];
+  let cur = PF._sumPick?.[d.id] && opts.find(o => o.id === PF._sumPick[d.id]) ? PF._sumPick[d.id] : opts[0]?.id;
+  const connected = ints.filter(p => p.connected && p.kind === "tasks");
+  const draw = () => {
+    const o = opts.find(x => x.id === cur);
+    B.innerHTML = `
+      <div class="sumbar">${opts.map(x => `<button class="pill" data-sum="${esc(x.id)}" aria-pressed="${x.id === cur}">${esc(x.name)}</button>`).join("")}
+        ${S.ai_available ? `<button class="mini" id="newSum">${I.spark}New summary</button>` : ""}</div>
+      <div id="newSumBox" hidden class="newsum">
+        <div class="row"><select id="tplSel" aria-label="Summary template">${templateSelect(T, "smart")}</select><button class="btn" id="tplGo">Write summary</button></div>
+        <p class="desc" id="tplDesc"></p><div id="tplWork"></div></div>
+      ${o ? (o.meta ? `<div class="summeta"><span>${esc(o.meta.provider || "AI")} · ${esc(ago(o.meta.created_at))}</span><button data-del="${esc(o.id)}">Delete</button></div>` : "") + PF.md(o.md)
+          : `<div class="note">${S.ai_available ? "No summary yet. Pick a template above to write one." : "Pocket hasn't made a summary for this recording yet."}</div>`}
+      <div class="actions-h"><h2 class="md" style="font:600 12px/1 var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--ink-3)">Action items</h2>
+        ${A.ai_available ? `<button class="mini" id="findAI">${I.spark}${A.extracted ? "Find again" : "Find with AI"}</button>` : ""}
+        ${connected.length && A.items.some(i => !i.done) ? `<span class="menuwrap"><button class="mini" id="sendAll">${I.share}Send all</button></span>` : ""}</div>
+      <div id="aiWork"></div>
+      ${A.items.length ? `<ul class="ai-list">${A.items.map(i => `<li data-k="${i.key}"><span class="cb ${i.done ? "on" : ""}"></span>
+        <span class="tx">${esc(i.text)}${i.sent_to.map(p => `<span class="sentto">${esc((ints.find(x => x.id === p) || {}).name || p)}</span>`).join("")}
+        ${i.owner || i.due || i.source === "ai" ? `<small>${[i.owner, i.due, i.source === "ai" ? "found by AI" : ""].filter(Boolean).map(esc).join(" · ")}</small>` : ""}</span>
+        ${connected.length && !i.done ? `<span class="menuwrap"><button class="mini" data-send="${i.key}" aria-label="Send to an app">${I.send}</button></span>` : ""}</li>`).join("")}</ul>`
+        : `<p class="help" style="color:var(--ink-3);font-size:14px">${A.ai_available ? "None found yet." : "None in this recording."}</p>`}`;
+    B.querySelectorAll("[data-sum]").forEach(b => b.onclick = () => { cur = b.dataset.sum; (PF._sumPick = PF._sumPick || {})[d.id] = cur; draw(); });
+    const nb = $("#newSum"); if (nb) nb.onclick = () => { $("#newSumBox").hidden = !$("#newSumBox").hidden; desc(); };
+    const desc = () => { const t = T.find(x => x.id === $("#tplSel").value); $("#tplDesc").textContent = t ? t.instructions : ""; };
+    const sel = $("#tplSel"); if (sel) sel.onchange = desc;
+    const go = $("#tplGo"); if (go) go.onclick = async () => {
+      go.disabled = true; const w = $("#tplWork"); w.innerHTML = working("Starting…");
+      try { const r = await PF.job(`/api/recordings/${enc(d.id)}/summaries`, { template_id: sel.value }, p => w.innerHTML = working(p));
+        (PF._sumPick = PF._sumPick || {})[d.id] = r.template_id; toast(`“${r.name}” is ready`); PF.summaryTab(B, d); }
+      catch (err) { w.innerHTML = `<div class="err-line">${esc(err.message)}</div>`; go.disabled = false; }
+    };
+    B.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+      if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again to delete"; return; }
+      await api(`/api/recordings/${enc(d.id)}/summaries/${enc(b.dataset.del)}`, { method: "DELETE" }); PF._sumPick[d.id] = null; PF.summaryTab(B, d); });
+    const f = $("#findAI"); if (f) f.onclick = async () => { f.disabled = true; const w = $("#aiWork");
+      try { await PF.job(`/api/recordings/${enc(d.id)}/actions/extract`, {}, p => w.innerHTML = working(p)); PF.summaryTab(B, d); }
+      catch (err) { w.innerHTML = `<div class="err-line">${esc(err.message)}</div>`; f.disabled = false; } };
+    const sendTo = (anchor, keys) => menu(anchor, connected.map(p => `<button data-v="${p.id}">${esc(p.name)}</button>`).join(""), async prov => {
+      try { const r = await api(`/api/recordings/${enc(d.id)}/send`, jsonOpts("POST", { provider: prov, keys }));
+        toast(r.sent ? `Sent ${r.sent} to ${connected.find(p => p.id === prov).name}` : "Already sent"); PF.summaryTab(B, d); } catch (err) { toast(err.message); } });
+    const sa = $("#sendAll"); if (sa) sa.onclick = e => sendTo(e.currentTarget, "all");
+    B.querySelectorAll("[data-send]").forEach(b => b.onclick = e => sendTo(e.currentTarget, [b.dataset.send]));
+    B.querySelectorAll(".gem-ts").forEach(b => b.onclick = () => { const p = b.dataset.t.split(":").map(Number); seek(p.reduce((a, x) => a * 60 + x, 0), true); });
+  };
+  draw();
+};
+
+/* ---------------- Transcript: speaker names */
+PF.speakerBar = async (B, d) => {
+  const bar = document.createElement("div"); bar.className = "spkbar"; B.prepend(bar);
+  const S = await api(`/api/recordings/${enc(d.id)}/speakers`);
+  if (!S.speakers.length) { bar.remove(); return; }
+  const colors = {}; d.speakers.forEach((s, i) => colors[s] = SPK[i % SPK.length]);
+  bar.innerHTML = S.speakers.map(s => `<label class="spk"><span class="av" style="background:${colors[s.name || s.original] || "#999"}"></span>
+      <input value="${esc(s.name)}" placeholder="${esc(s.original)}" data-l="${esc(s.label)}" aria-label="Name for ${esc(s.original)}"><small>${esc(dur(s.seconds))}</small></label>`).join("")
+    + (S.ai_available ? `<button class="mini" id="autoSpk">${I.spark}Name with AI</button>` : "")
+    + `<span style="font-size:12px;color:var(--ink-3)">Type a name and press Enter</span>`;
+  bar.querySelectorAll("input").forEach(inp => {
+    const save = async () => { if (inp.value === inp.defaultValue) return;
+      await api(`/api/recordings/${enc(d.id)}/speakers`, jsonOpts("PUT", { [inp.dataset.l]: inp.value })); toast("Speaker renamed"); await openRec(d.id, false); state.tab = "transcript"; loadList(); };
+    inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } };
+    inp.onblur = save;
+  });
+  const ab = $("#autoSpk"); if (ab) ab.onclick = async () => { ab.disabled = true; ab.innerHTML = '<i class="spin" style="width:12px;height:12px;border:2px solid var(--line-2);border-top-color:var(--accent);border-radius:50%;display:inline-block"></i> Listening…';
+    try { const r = await PF.job(`/api/recordings/${enc(d.id)}/speakers/auto`); const n = Object.keys(r.named).length;
+      toast(n ? `Named ${n} speaker${n > 1 ? "s" : ""}` : "Couldn't tell who's who; name them yourself"); await openRec(d.id, false); loadList(); }
+    catch (err) { toast(err.message); ab.disabled = false; ab.innerHTML = I.spark + "Name with AI"; } };
+};
+
+/* ---------------- Chat (Ask Pocket) */
+function msgHtml(m, chat) {
+  if (m.role === "user") return `<div class="msg user">${esc(m.content)}</div>`;
+  if (m.kind === "error") return `<div class="msg err">${esc(m.content)}</div>`;
+  const srcs = m.sources || [];
+  return `<div class="msg bot" data-id="${m.id}">
+    ${m.kind === "research" ? `<div class="kind">${I.spark.replace('<svg', '<svg width="13" height="13"')}Deep Research · ${m.extra.passages || 0} passages</div>` : ""}
+    ${PF.md(m.content, true)}
+    ${srcs.length ? `<div class="srcs">${srcs.map(s => `<button class="src" data-rec="${esc(s.rec_id)}" data-s="${s.start ?? ""}"><b>${s.n}</b>${esc(s.title)} · ${esc(s.date)}${s.start != null ? " · " + fmt(s.start) : ""}</button>`).join("")}</div>` : ""}
+    ${m.extra?.infographic ? `<div style="margin-top:14px">${PF.infoCard(m.extra.infographic)}</div>` : `<div class="msgacts"><button class="mini" data-ig="${m.id}">${I.spark}Infographic</button></div>`}
+  </div>`;
+}
+function goSource(rec, start, chat) {
+  if (chat.rec_id && rec === chat.rec_id && state.cur?.id === rec) { if (start !== "" && start != null) seek(+start, true); return; }
+  PF.view = "library"; document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === "library"));
+  openRec(rec, true).then(() => { if (start !== "" && start != null) { state.tab = "transcript"; renderDetail(); setTimeout(() => seek(+start, true), 300); } });
+}
+PF.chat = async (root, chatId, opts = {}) => {
+  let chat = await api(`/api/chats/${chatId}`);
+  const sugg = chat.rec_id ? ["What were the decisions?", "What did I commit to?", "Summarise this in 3 bullets", "What questions were left open?"]
+    : ["What did I promise people this week?", "Summarise everything about Matrix", "Which calls mentioned pricing?", "What's still open from my meetings?"];
+  root.innerHTML = `<div class="chat"><div class="msgs" id="msgs"></div><div id="typing"></div>
+    <div class="composer"><div class="box"><textarea id="q2" rows="1" placeholder="${chat.rec_id ? "Ask about this recording…" : "Ask anything about your recordings…"}"></textarea>
+      <button class="send" id="sendQ" aria-label="Send">${I.send}</button></div>
+      <div class="opts"><label class="switch"><input type="checkbox" id="deep"> Deep Research</label><span id="modeHint"></span></div></div></div>`;
+  const M = root.querySelector("#msgs"), T = root.querySelector("#typing"), Q = root.querySelector("#q2");
+  const draw = () => {
+    M.innerHTML = chat.messages.length ? chat.messages.map(m => msgHtml(m, chat)).join("")
+      : `<div class="suggest">${sugg.map(s => `<button>${esc(s)}</button>`).join("")}</div>`;
+    M.querySelectorAll(".suggest button").forEach(b => b.onclick = () => { Q.value = b.textContent; Q.focus(); });
+    M.querySelectorAll(".msg.bot").forEach(el => {
+      const m = chat.messages.find(x => x.id == el.dataset.id);
+      el.querySelectorAll(".cite").forEach(c => c.onclick = () => { const s = (m.sources || []).find(x => x.n == c.dataset.n) || (m.sources || [])[0]; if (!s) return;
+        const t = c.dataset.t ? c.dataset.t.split(":").map(Number).reduce((a, x) => a * 60 + x, 0) : s.start; goSource(s.rec_id, t, chat); });
+      el.querySelectorAll(".src").forEach(b => b.onclick = () => goSource(b.dataset.rec, b.dataset.s, chat));
+      const ig = el.querySelector("[data-ig]"); if (ig) ig.onclick = async () => { ig.disabled = true; ig.innerHTML = "Designing…";
+        try { await PF.job(`/api/chats/${chat.id}/messages/${ig.dataset.ig}/infographic`); chat = await api(`/api/chats/${chat.id}`); draw(); } catch (err) { toast(err.message); ig.disabled = false; } };
+      el.querySelectorAll(".igprint").forEach(b => b.onclick = () => PF.printCard(b.closest(".igwrap")));
+    });
+  };
+  draw();
+  const deep = root.querySelector("#deep");
+  deep.onchange = () => root.querySelector("#modeHint").textContent = deep.checked ? "Plans several searches and writes a cited report. Takes longer." : "";
+  Q.oninput = () => { Q.style.height = "auto"; Q.style.height = Math.min(160, Q.scrollHeight) + "px"; };
+  Q.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); root.querySelector("#sendQ").click(); } };
+  root.querySelector("#sendQ").onclick = async () => {
+    const text = Q.value.trim(); if (!text) return;
+    if (!chat.ai_available) { toast("No AI is set up yet. An admin can add one in Settings → AI."); return; }
+    const btn = root.querySelector("#sendQ"); btn.disabled = true; Q.value = ""; Q.style.height = "auto";
+    chat.messages.push({ role: "user", content: text, id: "tmp" }); draw();
+    T.innerHTML = working(deep.checked ? "Planning the research…" : "Thinking…"); T.scrollIntoView({ block: "end", behavior: "smooth" });
+    try { await PF.job(`/api/chats/${chat.id}/messages`, { content: text, mode: deep.checked ? "research" : "ask" }, p => T.innerHTML = working(p)); }
+    catch (err) { /* the error is stored as a message */ }
+    T.innerHTML = ""; chat = await api(`/api/chats/${chat.id}`); draw(); btn.disabled = false;
+    M.lastElementChild?.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (opts.onChange) opts.onChange(chat);
+  };
+};
+PF.askTab = async (B, d) => {
+  B.innerHTML = working("Loading…");
+  let chats = await api(`/api/chats?rec_id=${enc(d.id)}`);
+  let chat = chats[0] || await api("/api/chats", jsonOpts("POST", { rec_id: d.id }));
+  if (state.cur?.id !== d.id) return;
+  B.innerHTML = `<div id="chatRoot"></div>${chats.length ? `<p style="margin-top:8px"><button class="mini" id="newChat">New conversation</button></p>` : ""}`;
+  await PF.chat($("#chatRoot"), chat.id);
+  const nc = $("#newChat"); if (nc) nc.onclick = async () => { const c = await api("/api/chats", jsonOpts("POST", { rec_id: d.id })); PF.chat($("#chatRoot"), c.id); nc.remove(); };
+};
+PF.askView = async (chatId) => {
+  const chats = await api("/api/chats");
+  const library = chats.filter(c => !c.rec_id);
+  let cur = chatId ? +chatId : library[0]?.id;
+  if (!cur) cur = (await api("/api/chats", jsonOpts("POST", {}))).id;
+  const titleOf = c => c.rec_id ? (state.list.find(r => r.id === c.rec_id)?.title || "A recording") + ": " + c.title : c.title;
+  $("#main").innerHTML = `<div class="view"><div class="vhead">${backBtn}<h2>Ask Pocket</h2><button class="btn ghost" id="newAsk">New chat</button>
+      <div class="sub">Answers come from your own recordings, with links to the exact moment. Turn on Deep Research for a longer, cited report.</div></div>
+    <div class="vbody" id="askScroll"><div class="vinner"><div class="chatlist">${chats.slice(0, 30).map(c => `<button class="pill" data-c="${c.id}" aria-pressed="${c.id === cur}" title="${esc(titleOf(c))}">${esc(titleOf(c))}</button>`).join("")}</div>
+      <div id="askRoot"></div></div></div></div>`;
+  wireBack($("#main"));
+  $("#newAsk").onclick = async () => { const c = await api("/api/chats", jsonOpts("POST", {})); PF.show("ask", true, c.id); };
+  $("#main").querySelectorAll("[data-c]").forEach(b => b.onclick = () => PF.show("ask", true, b.dataset.c));
+  await PF.chat($("#askRoot"), cur, { onChange: () => {} });
+};
+
+/* ---------------- Infographic */
+const THEME = { meeting: "#2f6fdb", sales: "#1f9d6b", finance: "#c99212", personal: "#a44fd1", learning: "#0f8fa3", research: "#d2461f", general: "#d2461f" };
+PF.infoCard = (g) => {
+  const c = THEME[g.theme] || THEME.general;
+  return `<div class="igwrap"><div class="ig" style="--igc:${c}">
+    <div class="ig-h"><div class="k">${esc(g.theme || "summary")}${g.source ? " · " + esc(g.source.date) : ""}</div><h3>${esc(g.title)}</h3>${g.subtitle ? `<p>${esc(g.subtitle)}</p>` : ""}<span class="dot"><i></i></span></div>
+    ${g.stats?.length ? `<div class="ig-stats">${g.stats.map(s => `<div><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join("")}</div>` : ""}
+    <div class="ig-grid"><div class="ig-col">
+      ${g.highlights?.length ? `<h4>Highlights</h4><ol class="ig-hl">${g.highlights.map(h => `<li><span>${esc(h)}</span></li>`).join("")}</ol>` : ""}
+      ${g.timeline?.length ? `<h4>Timeline</h4><ul class="ig-tl">${g.timeline.map(t => `<li><b>${esc(t.time)}</b>${esc(t.label)}</li>`).join("")}</ul>` : ""}
+    </div><div class="ig-col">
+      ${g.quote ? `<h4>In their words</h4><blockquote class="ig-q">“${esc(g.quote.text)}”<cite>— ${esc(g.quote.speaker || "")}</cite></blockquote>` : ""}
+      ${g.people?.length ? `<h4>People</h4><div class="ig-ppl">${g.people.map(p => `<span>${esc(p.name)}${p.role ? `<small>${esc(p.role)}</small>` : ""}</span>`).join("")}</div>` : ""}
+      ${g.actions?.length ? `<h4>Next steps</h4><ul class="ig-act">${g.actions.map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+    </div></div>
+    <div class="ig-f"><span>${g.source ? esc(g.source.title) : "Ask Pocket"}</span><span>Pocket Library</span></div>
+  </div><div class="igbtns" style="margin-top:10px"><button class="mini igprint">${I.print}Print or save as PDF</button></div></div>`;
+};
+PF.printCard = (wrap) => { wrap.classList.add("printing"); window.print(); setTimeout(() => wrap.classList.remove("printing"), 500); };
+PF.infographicTab = async (B, d) => {
+  B.innerHTML = working("Loading…");
+  const r = await api(`/api/recordings/${enc(d.id)}/infographic`);
+  if (state.cur?.id !== d.id) return;
+  const make = async (btn) => { btn.disabled = true; const w = $("#igWork");
+    try { await PF.job(`/api/recordings/${enc(d.id)}/infographic`, {}, p => w.innerHTML = working(p)); PF.infographicTab(B, d); loadList(); }
+    catch (err) { w.innerHTML = `<div class="err-line">${esc(err.message)}</div>`; btn.disabled = false; } };
+  B.innerHTML = r.infographic
+    ? `${r.ai_available ? `<div class="igbtns"><button class="mini" id="igRe">${I.spark}Redo</button></div>` : ""}<div id="igWork"></div>${PF.infoCard(r.infographic)}`
+    : `<div class="note">A one-page visual summary of this recording: key numbers, highlights, timeline, a quote, people and next steps.</div>
+       ${r.ai_available ? `<button class="btn" id="igMake">Make an infographic</button>` : `<p class="help">An admin needs to set up AI in Settings first.</p>`}<div id="igWork"></div>`;
+  const b = $("#igRe") || $("#igMake"); if (b) b.onclick = () => make(b);
+  B.querySelectorAll(".igprint").forEach(x => x.onclick = () => PF.printCard(x.closest(".igwrap")));
+};
+
+/* ---------------- Highlights view */
+PF.highlightsView = async (day) => {
+  const H = await api("/api/highlights");
+  const tz = H.settings.timezone; const today = new Date().toLocaleDateString("en-CA", { timeZone: tz });
+  let cur = day || H.days[0]?.day;
+  const sched = H.settings.highlights_enabled ? `Written automatically every day at ${String(H.settings.highlights_hour).padStart(2, "0")}:00 (${esc(tz)}).` : `Turn on daily highlights in Settings to get them automatically.`;
+  $("#main").innerHTML = `<div class="view"><div class="vhead">${backBtn}<h2>Daily Highlights</h2>
+      <span class="menuwrap"><button class="btn ghost" id="hlMake">Write highlights</button></span><div class="sub">${sched}</div></div>
+    <div class="vbody"><div class="vinner"><div class="hl-days">${H.days.map(x => `<button class="pill" data-d="${x.day}" aria-pressed="${x.day === cur}">${esc(new Date(x.day + "T12:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))}</button>`).join("")}</div>
+      <div id="hlBody"></div></div></div></div>`;
+  wireBack($("#main"));
+  const show = () => { const x = H.days.find(y => y.day === cur);
+    $("#hlBody").innerHTML = x ? `<div class="hl-recs">${x.recordings.map(id => { const r = state.list.find(y => y.id === id); return r ? `<button class="src" data-rec="${esc(id)}">${esc(r.title)}</button>` : ""; }).join("")}</div>${PF.md(x.content)}`
+      : `<div class="note">No highlights yet. ${H.ai_available ? "Write today's now, or turn on the daily digest in Settings." : "An admin needs to set up AI in Settings first."}</div>`;
+    $("#hlBody").querySelectorAll("[data-rec]").forEach(b => b.onclick = () => goSource(b.dataset.rec, "", {})); };
+  show();
+  $("#main").querySelectorAll("[data-d]").forEach(b => b.onclick = () => { cur = b.dataset.d; $("#main").querySelectorAll("[data-d]").forEach(x => x.setAttribute("aria-pressed", x === b)); show(); });
+  $("#hlMake").onclick = e => menu(e.currentTarget, `<button data-v="${today}">Today</button><button data-v="${new Date(Date.now() - 864e5).toLocaleDateString("en-CA", { timeZone: tz })}">Yesterday</button>
+      <hr><label><input type="checkbox" id="hlMail"> Email it to me too</label>`, async (d2, b, m) => {
+    const mail = m.querySelector("#hlMail")?.checked; $("#hlBody").innerHTML = working("Starting…");
+    try { await PF.job("/api/highlights", { day: d2, email: mail }, p => $("#hlBody").innerHTML = working(p)); PF.highlightsView(d2); }
+    catch (err) { $("#hlBody").innerHTML = `<div class="err-line">${esc(err.message)}</div>`; } });
+};
+
+/* ---------------- bulk select + export */
+PF.selected = new Set();
+PF.toggleSelect = (on) => {
+  state.selecting = on; PF.selected.clear(); document.querySelector(".side").classList.toggle("selecting", on); renderList(); PF.drawBulk();
+};
+PF.drawBulk = () => {
+  const b = $("#bulkbar"); if (!state.selecting) { b.innerHTML = ""; return; }
+  const n = PF.selected.size;
+  b.innerHTML = `<span class="n">${n ? n + " selected" : "Select recordings"}</span><button class="mini" id="bkAll">${n === state.list.length ? "None" : "All"}</button>
+    <span class="menuwrap"><button class="btn" id="bkEx" ${n ? "" : "disabled"}>Export</button></span><button class="mini" id="bkX">Cancel</button>`;
+  $("#bkX").onclick = () => PF.toggleSelect(false);
+  $("#bkAll").onclick = () => { if (PF.selected.size === state.list.length) PF.selected.clear(); else state.list.forEach(r => PF.selected.add(r.id)); renderList(); PF.drawBulk(); };
+  $("#bkEx").onclick = e => menu(e.currentTarget, `<label><input type="checkbox" value="md" checked> Markdown</label><label><input type="checkbox" value="pdf"> PDF</label>
+      <label><input type="checkbox" value="docx"> Word</label><label><input type="checkbox" value="txt"> Text</label><label><input type="checkbox" value="srt"> Subtitles</label>
+      <hr><label><input type="checkbox" id="bkAudio"> Include audio</label><button data-v="go"><b>Download ZIP</b></button>`, async (v, btn, m) => {
+    const formats = [...m.querySelectorAll("input[value]:checked")].map(i => i.value);
+    const audioOn = m.querySelector("#bkAudio").checked; const ids = [...PF.selected];
+    toast(`Preparing ${ids.length} recording${ids.length > 1 ? "s" : ""}…`);
+    try { const r = await PF.job("/api/export", { ids, formats, audio: audioOn }, p => toast(p)); location.href = `/api/exports/${r.file}`; toast("Download starting"); PF.toggleSelect(false); }
+    catch (err) { toast(err.message); } });
+  // keep the menu open while ticking boxes
+  document.querySelectorAll(".menu label").forEach(l => l.onclick = e => e.stopPropagation());
+};
+
+/* ---------------- Settings sections */
+const sw = (id, on, label) => `<label class="switch" style="margin:8px 0"><input type="checkbox" id="${id}"${on ? " checked" : ""}> ${label}</label>`;
+PF.renderSettings = async (me) => {
+  const box = $("#pfUser"); if (!box) return;
+  const [S, T, P] = await Promise.all([PF.settings(true), PF.templates(true), PF.integs(true)]);
+  const anyAI = Object.values(S.ai).some(Boolean);
+  const tzs = (Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [S.timezone]);
+  box.innerHTML = `
+  <section class="sec"><h4>Summaries &amp; automation</h4>
+    <p class="help">These run on recordings you make after turning them on, never on your whole history.${anyAI ? "" : " An admin needs to set up AI first."}</p>
+    ${sw("sAutoSpk", S.auto_speakers, "Name speakers automatically")}<br>
+    <label class="field"><span>Write this summary for every new recording</span><select id="sAutoTpl">${templateSelect(T, S.auto_template, "Don't write one (use Pocket's)")}</select></label>
+    ${S.gemini_transcription ? sw("sAutoGem", S.auto_gemini, "Make a Gemini transcript for every new recording") : ""}
+    <div class="rowbtns"><button class="btn ghost" id="sSave1">Save</button></div></section>
+  <section class="sec"><h4>Email &amp; Daily Highlights</h4>
+    ${S.smtp_configured ? "" : `<p class="help">An admin needs to add an email server before anything can be emailed.</p>`}
+    <label class="field"><span>Your email address</span><input type="text" id="sEmail" value="${esc(S.email)}" placeholder="you@example.com" autocomplete="email"></label>
+    ${sw("sMailSum", S.email_summaries, "Email me a summary of each new recording")}
+    <label class="field"><span>Summary to email</span><select id="sMailTpl">${templateSelect(T, S.email_template, "Same as above, or Pocket's")}</select></label>
+    ${sw("sHl", S.highlights_enabled, "Write Daily Highlights every day")} ${sw("sHlMail", S.highlights_email, "Email them to me")}
+    <div class="grid2"><label class="field"><span>At</span><select id="sHlHour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h == S.highlights_hour ? " selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select></label>
+    <label class="field"><span>Time zone</span><select id="sTz">${tzs.map(z => `<option${z === S.timezone ? " selected" : ""}>${esc(z)}</option>`).join("")}</select></label></div>
+    <div class="err-line" id="sErr2"></div>
+    <div class="rowbtns"><button class="btn ghost" id="sSave2">Save</button>${S.smtp_configured ? `<button class="mini" id="sTest">Send a test email</button>` : ""}</div></section>
+  <section class="sec"><h4>Task &amp; notes apps</h4>
+    <p class="help">Send action items to your task app, or a summary page to your notes app. Turn on “Send automatically” to do it for every new recording.</p>
+    <div id="integList">${P.map(p => integCard(p)).join("")}</div></section>
+  <section class="sec"><h4>My summary templates</h4>
+    <p class="help">${T.filter(t => t.builtin).length} built-in templates, plus your own. Describe the sections you want; the AI only uses what's in the recording.</p>
+    <div id="tplList">${T.filter(t => !t.builtin).map(t => `<div class="tpl" data-id="${t.id}"><b>${esc(t.name)}</b><small>${esc(t.category)}</small><button class="mini" data-a="edit">Edit</button><button class="mini" data-a="del">Delete</button></div>`).join("") || `<p class="help" style="color:var(--ink-3)">None yet.</p>`}</div>
+    <div class="newsum" style="margin-top:12px"><label class="field"><span>Start from a built-in (optional)</span><select id="tFrom">${templateSelect(T.filter(t => t.builtin), "", "Blank")}</select></label>
+      <div class="grid2"><label class="field"><span>Name</span><input type="text" id="tName"></label><label class="field"><span>Category</span><input type="text" id="tCat" value="My templates"></label></div>
+      <label class="field"><span>Instructions</span><textarea id="tInstr" placeholder="## Attendees, ## Decisions, ## Action items as a checklist…"></textarea></label>
+      <input type="hidden" id="tId"><div class="err-line" id="tErr"></div><div class="rowbtns"><button class="btn ghost" id="tSave">Save template</button></div></div></section>`;
+  const val = id => $("#" + id), saveS = async (body, ok) => { try { await api("/api/settings", jsonOpts("PUT", body)); toast(ok || "Saved"); await PF.settings(true); } catch (err) { toast(err.message); } };
+  val("sSave1").onclick = () => saveS({ auto_speakers: val("sAutoSpk").checked, auto_template: val("sAutoTpl").value, ...(val("sAutoGem") ? { auto_gemini: val("sAutoGem").checked } : {}) });
+  val("sSave2").onclick = () => saveS({ email: val("sEmail").value.trim(), email_summaries: val("sMailSum").checked, email_template: val("sMailTpl").value,
+    highlights_enabled: val("sHl").checked, highlights_email: val("sHlMail").checked, highlights_hour: +val("sHlHour").value, timezone: val("sTz").value });
+  if (val("sTest")) val("sTest").onclick = async () => { try { await saveS({ email: val("sEmail").value.trim() }, "Saved"); await api("/api/email/test", jsonOpts("POST", {})); toast("Test email sent"); } catch (err) { val("sErr2").textContent = err.message; } };
+  // templates
+  val("tFrom").onchange = () => { const t = T.find(x => x.id === val("tFrom").value); if (t) { val("tName").value = t.name + " (mine)"; val("tInstr").value = t.instructions; val("tCat").value = t.category; val("tId").value = ""; } };
+  val("tSave").onclick = async () => { const id = val("tId").value, body = { name: val("tName").value, category: val("tCat").value, instructions: val("tInstr").value };
+    try { await api(id ? `/api/templates/${id}` : "/api/templates", jsonOpts(id ? "PUT" : "POST", body)); toast("Template saved"); PF.renderSettings(me); } catch (err) { val("tErr").textContent = err.message; } };
+  $("#tplList").onclick = async e => { const b = e.target.closest("button[data-a]"); if (!b) return; const id = b.closest(".tpl").dataset.id, t = T.find(x => x.id === id);
+    if (b.dataset.a === "edit") { val("tId").value = id; val("tName").value = t.name; val("tCat").value = t.category; val("tInstr").value = t.instructions; val("tName").focus(); }
+    else { if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; } await api(`/api/templates/${id}`, { method: "DELETE" }); PF.renderSettings(me); } };
+  wireIntegs();
+  if (me.is_admin) PF.renderAdmin();
+};
+function integCard(p) {
+  const c = p.config || {};
+  const fields = p.fields.filter(f => !f.choices).map(f => `<label class="field"><span>${esc(f.label)}</span><input type="${f.secret ? "password" : "text"}" data-f="${f.key}" value="${esc(c[f.key] || "")}" autocomplete="off" placeholder="${esc(f.help || "")}"></label>`).join("");
+  const choices = p.fields.filter(f => f.choices).map(f => `<label class="field" data-choice="${f.key}" ${p.connected ? "" : "hidden"}><span>${esc(f.label)}${f.optional ? " (optional)" : ""}</span><select data-f="${f.key}"><option value="${esc(c[f.key] || "")}">${c[f.key] ? "Saved: " + esc(c[f.key]) : f.optional ? "Default" : "Choose…"}</option></select></label>`).join("");
+  const unavailable = !p.available;
+  return `<details class="integ" data-p="${p.id}"${p.connected ? "" : ""}><summary><b>${esc(p.name)}</b><span class="status ${p.connected ? "ok" : ""}"><i></i>${p.connected ? "Connected" + (c.database_name ? " · " + esc(c.database_name) : c.list_name ? " · " + esc(c.list_name) : "") : unavailable ? "Needs admin setup" : "Not connected"}</span></summary>
+    ${p.workspace_only ? `<p class="help">Google Keep only works with Google Workspace accounts, through a service account your admin sets up. Personal Gmail accounts can't be connected.</p>` : ""}
+    ${unavailable ? `<p class="help">${p.id === "google_tasks" ? "An admin needs to add a Google OAuth client in Settings → Google." : "An admin needs to add a Workspace service account in Settings → Google."}</p>`
+      : p.oauth ? `${p.connected ? "" : `<p class="help">You'll sign in with Google and allow Pocket Library to add tasks.</p>`}<div class="rowbtns"><a class="btn${p.connected ? " ghost" : ""}" href="/api/integrations/google/start" style="display:inline-flex;align-items:center;text-decoration:none">${p.connected ? "Reconnect Google" : "Connect with Google"}</a></div>${choices}`
+      : fields + choices}
+    ${unavailable ? "" : `${sw("au_" + p.id, p.auto_send, p.kind === "notes" ? "Send a page for every new recording automatically" : "Send new action items automatically")}
+    <div class="err-line" data-err></div><div class="rowbtns"><button class="btn ghost" data-a="save">${p.connected ? "Save" : "Connect"}</button>${p.connected ? `<button class="btn danger" data-a="off">Disconnect</button>` : ""}</div>`}</details>`;
+}
+function wireIntegs() {
+  $("#integList").querySelectorAll(".integ").forEach(card => {
+    const p = card.dataset.p;
+    card.ontoggle = async () => { if (!card.open) return; const P = INTEGS.find(x => x.id === p); if (!P.connected || card.dataset.loaded) return;
+      card.dataset.loaded = 1; try { const r = await api(`/api/integrations/${p}`, jsonOpts("PUT", { auto_send: P.auto_send })); fillChoices(card, r.options, P.config); } catch {} };
+    card.onclick = async e => { const b = e.target.closest("button[data-a]"); if (!b) return; e.preventDefault();
+      const err = card.querySelector("[data-err]"); err.textContent = "";
+      if (b.dataset.a === "off") { if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; }
+        await api(`/api/integrations/${p}`, { method: "DELETE" }); await PF.integs(true); PF.renderSettings(ME); return; }
+      const body = { auto_send: card.querySelector(`#au_${p}`)?.checked || false };
+      card.querySelectorAll("[data-f]").forEach(i => body[i.dataset.f] = i.value);
+      b.disabled = true; err.textContent = "Checking…";
+      try { const r = await api(`/api/integrations/${p}`, jsonOpts("PUT", body)); err.textContent = "";
+        fillChoices(card, r.options, r.config); toast(`${INTEGS.find(x => x.id === p).name} saved`); await PF.integs(true);
+        card.querySelector("summary .status").className = "status ok"; card.querySelector("summary .status").innerHTML = "<i></i>Connected";
+        if (state.cur) PF.decorateDetailRefresh?.(); }
+      catch (ex) { err.textContent = ex.message; } b.disabled = false; };
+  });
+}
+function fillChoices(card, options, cfg) {
+  card.querySelectorAll("[data-choice]").forEach(l => {
+    const key = l.dataset.choice, field = INTEGS.find(x => x.id === card.dataset.p).fields.find(f => f.key === key);
+    const list = options?.[field.choices]; if (!list) return;
+    l.hidden = false;
+    l.querySelector("select").innerHTML = (field.optional ? `<option value="">Default</option>` : "") + list.map(o => `<option value="${esc(o.id)}"${o.id === cfg?.[key] ? " selected" : ""}>${esc(o.name)}</option>`).join("");
+  });
+}
+PF.renderAdmin = async () => {
+  const box = $("#pfAdmin"); if (!box) return;
+  const [A, E, G] = await Promise.all([api("/api/admin/ai"), api("/api/admin/email"), api("/api/admin/google")]);
+  box.innerHTML = `
+  <section class="sec"><h4>AI (admin)</h4>
+    <p class="help">Gemini uses <code>GEMINI_API_KEY</code> from the server's .env (${A.gemini_available ? "set" : "<b>not set</b>"}). Ollama runs on your own hardware: free and private, but slower and weaker on long recordings.</p>
+    <div class="grid2"><label class="field"><span>Default</span><select id="aProv"><option value="gemini"${A.provider === "gemini" ? " selected" : ""}>Gemini</option><option value="ollama"${A.provider === "ollama" ? " selected" : ""}>Ollama</option></select></label>
+    <label class="field"><span>Gemini model</span><input type="text" id="aGm" value="${esc(A.gemini_model)}"></label>
+    <label class="field"><span>Ollama URL</span><input type="text" id="aOu" value="${esc(A.ollama_url)}" placeholder="http://ollama:11434"></label>
+    <label class="field"><span>Ollama model</span><input type="text" id="aOm" value="${esc(A.ollama_model)}" placeholder="llama3.1:8b"></label></div>
+    <p class="help" style="margin-top:12px">Per feature (optional):</p>
+    ${Object.entries(A.feature_names).map(([k, n]) => `<div class="feat"><span>${esc(n)}</span><select data-feat="${k}"><option value="">Default</option><option value="gemini"${A.features?.[k] === "gemini" ? " selected" : ""}>Gemini</option><option value="ollama"${A.features?.[k] === "ollama" ? " selected" : ""}>Ollama</option></select></div>`).join("")}
+    <div class="err-line" id="aErr"></div><div class="rowbtns"><button class="btn ghost" id="aSave">Save</button><button class="mini" data-test="gemini">Test Gemini</button><button class="mini" data-test="ollama">Test Ollama</button></div></section>
+  <section class="sec"><h4>Email server (admin)</h4>
+    <p class="help">Used for emailed summaries and Daily Highlights. For Gmail use smtp.gmail.com, port 587, STARTTLS and an app password.</p>
+    <div class="grid2"><label class="field"><span>SMTP host</span><input type="text" id="eHost" value="${esc(E.host)}" placeholder="smtp.gmail.com"></label>
+    <label class="field"><span>Port</span><input type="text" id="ePort" value="${esc(E.port)}" placeholder="587"></label>
+    <label class="field"><span>Security</span><select id="eSec">${["starttls", "ssl", "none"].map(s => `<option value="${s}"${(E.security || "starttls") === s ? " selected" : ""}>${{ starttls: "STARTTLS", ssl: "SSL/TLS", none: "None" }[s]}</option>`).join("")}</select></label>
+    <label class="field"><span>From address</span><input type="text" id="eFrom" value="${esc(E.from_addr)}" placeholder="Pocket Library <you@gmail.com>"></label>
+    <label class="field"><span>Username</span><input type="text" id="eUser" value="${esc(E.username)}" autocomplete="off"></label>
+    <label class="field"><span>Password</span><input type="password" id="ePass" placeholder="${E.password_set ? "Saved — type to replace" : ""}" autocomplete="new-password"></label></div>
+    <label class="field"><span>Public URL of this Pocket Library (for links in emails and tasks)</span><input type="text" id="ePub" value="${esc(E.public_url)}" placeholder="https://pocket.example.com"></label>
+    <div class="err-line" id="eErr"></div><div class="rowbtns"><button class="btn ghost" id="eSave">Save</button></div></section>
+  <section class="sec"><h4>Google (admin)</h4>
+    <p class="help"><b>Google Tasks:</b> create an OAuth client (Web application) in Google Cloud Console, enable the Tasks API, and add this redirect URI:</p>
+    <div class="copy"><code>${esc(G.redirect_uri)}</code></div>
+    <div class="grid2"><label class="field"><span>Client ID</span><input type="text" id="gId" value="${esc(G.client_id)}"></label>
+    <label class="field"><span>Client secret</span><input type="password" id="gSec" placeholder="${G.client_secret_set ? "Saved — type to replace" : ""}"></label></div>
+    <p class="help"><b>Google Keep</b> (Workspace only): paste a service account's JSON key. A Workspace super admin must grant it domain-wide delegation for <code>https://www.googleapis.com/auth/keep</code>.${G.keep_service_account ? ` Saved: ${esc(G.keep_service_account)}` : ""}</p>
+    <label class="field"><span>Service account JSON</span><textarea id="gSa" placeholder='{"type": "service_account", …}'></textarea></label>
+    <div class="err-line" id="gErr"></div><div class="rowbtns"><button class="btn ghost" id="gSave">Save</button>${G.keep_service_account ? `<button class="btn danger" id="gRm">Remove Keep account</button>` : ""}</div></section>`;
+  const v = id => $("#" + id);
+  v("aSave").onclick = async () => { const features = {}; box.querySelectorAll("[data-feat]").forEach(s => { if (s.value) features[s.dataset.feat] = s.value; });
+    try { await api("/api/admin/ai", jsonOpts("PUT", { provider: v("aProv").value, gemini_model: v("aGm").value, ollama_url: v("aOu").value, ollama_model: v("aOm").value, features })); toast("AI settings saved"); await PF.settings(true); } catch (err) { v("aErr").textContent = err.message; } };
+  box.querySelectorAll("[data-test]").forEach(b => b.onclick = async () => { v("aErr").textContent = "Testing…";
+    try { const r = await api("/api/admin/ai/test", jsonOpts("POST", { provider: b.dataset.test })); v("aErr").textContent = ""; toast(`${b.dataset.test === "gemini" ? "Gemini" : "Ollama"} replied: ${r.reply}`); } catch (err) { v("aErr").textContent = err.message; } });
+  v("eSave").onclick = async () => { try { await api("/api/admin/email", jsonOpts("PUT", { host: v("eHost").value, port: v("ePort").value, security: v("eSec").value, from_addr: v("eFrom").value, username: v("eUser").value, password: v("ePass").value, public_url: v("ePub").value })); toast("Email server saved"); PF.renderSettings(ME); } catch (err) { v("eErr").textContent = err.message; } };
+  v("gSave").onclick = async () => { try { await api("/api/admin/google", jsonOpts("PUT", { client_id: v("gId").value, client_secret: v("gSec").value, keep_service_account: v("gSa").value })); toast("Google settings saved"); PF.renderSettings(ME); } catch (err) { v("gErr").textContent = err.message; } };
+  if (v("gRm")) v("gRm").onclick = async () => { await api("/api/admin/google", jsonOpts("PUT", { remove_keep: true })); PF.renderSettings(ME); };
+};
+})();

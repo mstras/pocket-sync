@@ -129,5 +129,24 @@ def segments(rec: dict) -> list[dict]:
     max_end = max(float(s.get("end") or 0) for s in segs)
     scale = 1000.0 if dur and max_end > dur * 10 else 1.0
     return [{"start": float(s.get("start") or 0) / scale, "end": float(s.get("end") or 0) / scale,
+             "label": str(s.get("speaker") or s.get("speakerName") or "Speaker"),
              "speaker": s.get("speakerName") or s.get("speaker") or "Speaker",
              "text": (s.get("text") or "").strip()} for s in segs if (s.get("text") or "").strip()]
+
+
+def speaker_map(folder: Path) -> dict:
+    """Names the user (or the AI) gave to speaker labels: {label: name}."""
+    try:
+        return json.loads((folder / "speakers.json").read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def named_segments(rec: dict, folder: Path) -> list[dict]:
+    segs = segments(rec)
+    names = speaker_map(folder)
+    if names:
+        for s in segs:
+            if names.get(s["label"]):
+                s["speaker"] = names[s["label"]]
+    return segs
