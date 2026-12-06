@@ -12,9 +12,12 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app/ app/
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data
 
-RUN useradd -u 1000 -m pocket && mkdir -p /data && chown pocket /data
-USER pocket
+# Starts as root only to fix /data ownership, then runs the app as PUID:PGID (default 1000)
+ENV PUID=1000 PGID=1000
+ENTRYPOINT ["docker-entrypoint.sh"]
 
 EXPOSE 8080
 HEALTHCHECK --interval=60s --timeout=5s CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/healthz')"

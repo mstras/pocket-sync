@@ -1,14 +1,14 @@
 services:
   pocket-sync:
     # Prebuilt image from GitHub Actions. Pin a version; bump it to upgrade.
-    image: ghcr.io/mstras/pocket-sync:1.0.1
+    image: ghcr.io/mstras/pocket-sync:1.0.2
     # To build from this repo instead, comment out "image" above and uncomment:
     # build: .
     container_name: pocket-sync
     restart: unless-stopped
     env_file: .env
-    # Match the UID that owns your data folder, if it isn't 1000
-    user: "${PUID:-1000}:${PGID:-1000}"
+    # The app runs as PUID:PGID (default 1000:1000) and fixes the data folder's owner on start.
+    # Don't add a "user:" line; set PUID/PGID in .env instead.
     ports:
       - "8095:8080"   # web page + webhook; put your reverse proxy in front
     volumes:

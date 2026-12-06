@@ -86,9 +86,13 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.0.1`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.0.2`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync.
+
+### File ownership (PUID / PGID)
+
+The container starts as root just long enough to create the data folder and give it to `PUID:PGID` (default `1000:1000`). Then it runs the app as that user. You don't need to `chown` anything on the host. To own the files as a different user, set `PUID`/`PGID` in `.env`. Don't use a `user:` line in the compose file; it stops the container from fixing ownership. If the folder is on an NFS or SMB share that refuses ownership changes, set `PUID`/`PGID` to the share's owner.
 
 ### Image tags and upgrading
 

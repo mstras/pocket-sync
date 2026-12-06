@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.2 — 2026-12-06
+
+### Fixed
+- **The container crashed on start with `PermissionError: [Errno 13] Permission denied: '/data/users'`** when the data folder was created by Docker (root-owned) or owned by another user. The image now starts as root, creates the data folder if needed, gives it to `PUID:PGID` (default `1000:1000`), then runs the app as that user. It only changes files with the wrong owner, so restarts stay fast.
+- If the folder still can't be written (e.g. an NFS share that refuses ownership changes, or a `user:` line in the compose file), the container now exits with a clear message saying what to change, instead of a Python traceback.
+
+### Changed
+- `docker-compose.yml` drops the `user:` line. Use `PUID`/`PGID` in `.env` instead.
+
+### Build
+- CI now runs the built image against a root-owned data folder and checks that it starts, that sign-in works and that the files end up owned by 1000.
+
 ## v1.0.1 — 2026-12-06
 
 ### Fixed

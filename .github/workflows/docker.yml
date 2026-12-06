@@ -36,6 +36,30 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Build test image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: pocket-sync:ci
+          cache-from: type=gha
+
+      - name: Smoke test with a root-owned data folder
+        run: |
+          sudo rm -rf /tmp/ps-data && sudo mkdir -p /tmp/ps-data && sudo chown root:root /tmp/ps-data
+          docker run -d --name ps -p 18080:8080 -e ADMIN_USERNAME=ci -e UI_PASSWORD=ci-password-1 -v /tmp/ps-data:/data pocket-sync:ci
+          for i in $(seq 1 30); do curl -fs localhost:18080/healthz && break; sleep 1; done
+          curl -fs localhost:18080/healthz
+          dest=$(curl -s -o /dev/null -w '%{redirect_url}' -d 'username=ci&password=ci-password-1' localhost:18080/login)
+          echo "login redirected to $dest"
+          case "$dest" in *error*|"") exit 1;; esac
+          test "$(sudo stat -c %u /tmp/ps-data/state.db)" = 1000
+          docker logs ps
+
+      - name: Container logs
+        if: failure()
+        run: docker logs ps || true
+
       - id: meta
         uses: docker/metadata-action@v5
         with:
