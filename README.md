@@ -88,7 +88,24 @@ data/
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
 3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.0.2`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
-5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync.
+5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
+
+### Connect your Pocket account
+
+Each user does this for their own account, under **Settings → Pocket connection** in Pocket Library.
+
+1. In the Pocket app, create an API key (format `pk_…`) and paste it into **Pocket API key**. pocket-sync checks the key with Pocket before saving it, then starts copying your history.
+
+### Instant sync with a webhook (optional)
+
+Without a webhook, pocket-sync checks Pocket every 30 minutes (`POLL_INTERVAL_MINUTES`). With one, new recordings show up within seconds.
+
+1. In the Pocket app's **integrations** screen, create a webhook. For the URL, use your pocket-sync address plus `/webhook`, e.g. `https://pocket.example.com/webhook`. **Settings → Pocket connection** shows the exact URL, with a Copy button.
+2. **Copy the signing secret right away.** Pocket shows it only once, when the webhook is created, and again only if you rotate it. If you missed it, rotate the secret (or delete and recreate the webhook) to get a new one.
+3. If Pocket lets you choose events, pick at least `summary.completed`, `transcript.edited`, `speakers.labeled` and `recording.deleted`. `transcription.completed` is useful too.
+4. Paste the secret into **Webhook signing secret** in Settings and press **Save**.
+
+pocket-sync must be reachable from the internet at that URL (for example through your reverse proxy). Deliveries without a valid signature are rejected. Everyone uses the same URL, because each user's secret identifies whose recording it is.
 
 ### File ownership (PUID / PGID)
 
