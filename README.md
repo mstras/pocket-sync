@@ -8,6 +8,18 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 
 ![Desktop — summary](docs/mockups/desktop-summary-light.png)
 
+## What's new in 1.2.0
+
+- **Ask Pocket** and **Deep Research** across your recordings, with citations that jump to the exact moment
+- **Infographics** for any recording or research report
+- **90 summary templates**, plus your own, and **automatic speaker names**
+- **Send action items** to Todoist, Google Tasks, Linear, Asana, ClickUp, Notion or Google Keep
+- **Emailed summaries** and **Daily Highlights**
+- **Exports** to PDF, Word, Markdown, text, subtitles and audio, plus bulk ZIP
+- AI runs on **Gemini or your own Ollama**, chosen per feature
+
+Full details are in the [changelog](CHANGELOG.md).
+
 ## Pocket Pro features, self-hosted
 
 | Pocket Pro feature | In Pocket Library |
