@@ -512,12 +512,15 @@ async def lifespan(_: FastAPI):
     from .features import init_feature_tables
     from .delivery import scheduler
     init_feature_tables()
+    from .connector import init_connector_tables, mcp_app
+    init_connector_tables()
     bootstrap()
     build_index()
     client = httpx.AsyncClient(timeout=60)
     task = asyncio.create_task(poller())
     sched = asyncio.create_task(scheduler())
-    yield
+    async with mcp_app.router.lifespan_context(mcp_app):  # MCP session manager for the Claude connector
+        yield
     task.cancel()
     sched.cancel()
     await client.aclose()
@@ -846,11 +849,13 @@ async def admin_sync_all(request: Request, full: bool = False):
 
 
 # ---------------------------------------------------------------- feature routers
-from . import delivery as _delivery, features as _features, integrations as _integrations  # noqa: E402
+from . import connector as _connector, delivery as _delivery, features as _features, integrations as _integrations  # noqa: E402
 
 app.include_router(_features.router)
 app.include_router(_delivery.router)
 app.include_router(_integrations.router)
+app.include_router(_connector.router)
+app.add_middleware(_connector.MCPGate)  # /mcp → read-only MCP server for Claude
 
 
 @app.get("/static/{name}")

@@ -1,0 +1,324 @@
+"""Claude connector: a read-only MCP server at /mcp so Claude (or any MCP client) can search
+a user's Pocket Library. Each user creates personal access tokens in Settings; a token only
+ever sees its owner's recordings.
+
+Transport: MCP Streamable HTTP, stateless, JSON responses (official `mcp` SDK).
+Auth: `Authorization: Bearer psk_…` (or `X-API-Key: psk_…`) on every request.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, HTTPException, Request
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
+
+from . import __version__
+from .features import action_items, load, search_chunks, summaries_meta, transcript_text, ts, user_settings
+from .main import INDEX, db, get_user, json_body, log, require_user
+
+router = APIRouter()
+READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+
+# ---------------------------------------------------------------- tokens
+def init_connector_tables():
+    with db() as c:
+        c.execute("""CREATE TABLE IF NOT EXISTS api_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER,
+            name TEXT, token_hash TEXT UNIQUE, hint TEXT, created_at TEXT, last_used TEXT)""")
+
+
+def _hash(tok: str) -> str:
+    return hashlib.sha256(tok.encode()).hexdigest()
+
+
+def token_user(token: str | None) -> dict | None:
+    if not token or not token.startswith("psk_"):
+        return None
+    with db() as c:
+        row = c.execute("SELECT id, user_id FROM api_tokens WHERE token_hash=?", (_hash(token),)).fetchone()
+        if not row:
+            return None
+        c.execute("UPDATE api_tokens SET last_used=? WHERE id=?", (datetime.now(timezone.utc).isoformat(), row["id"]))
+    return get_user(row["user_id"])
+
+
+def bearer(headers) -> str | None:
+    if not headers:
+        return None
+    auth = headers.get("authorization") or headers.get("Authorization") or ""
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return (headers.get("x-api-key") or headers.get("X-API-Key") or "").strip() or None
+
+
+def mcp_url(request: Request) -> str:
+    from .delivery import public_url
+    root = public_url() or str(request.base_url).rstrip("/")
+    proto = request.headers.get("x-forwarded-proto")
+    if proto and not public_url():
+        root = re.sub(r"^https?", proto, root)
+    return f"{root}/mcp"
+
+
+@router.get("/api/tokens")
+async def api_tokens(request: Request):
+    u = require_user(request)
+    with db() as c:
+        rows = c.execute("SELECT id, name, hint, created_at, last_used FROM api_tokens WHERE user_id=? ORDER BY id DESC",
+                         (u["id"],)).fetchall()
+    return {"tokens": [dict(r) for r in rows], "mcp_url": mcp_url(request)}
+
+
+@router.post("/api/tokens")
+async def api_token_create(request: Request):
+    u = require_user(request)
+    name = ((await json_body(request)).get("name") or "Claude").strip()[:60] or "Claude"
+    tok = "psk_" + secrets.token_urlsafe(32)
+    with db() as c:
+        c.execute("INSERT INTO api_tokens (user_id, name, token_hash, hint, created_at) VALUES (?,?,?,?,?)",
+                  (u["id"], name, _hash(tok), tok[-4:], datetime.now(timezone.utc).isoformat()))
+    log.info("[%s] created access token %r", u["username"], name)
+    return {"token": tok, "name": name, "mcp_url": mcp_url(request)}
+
+
+@router.delete("/api/tokens/{tid}")
+async def api_token_delete(request: Request, tid: int):
+    u = require_user(request)
+    with db() as c:
+        c.execute("DELETE FROM api_tokens WHERE id=? AND user_id=?", (tid, u["id"]))
+    return {"ok": True}
+
+# ---------------------------------------------------------------- MCP server
+INSTRUCTIONS = (
+    "Pocket Library holds the user's own recordings from their Pocket AI recorder (meetings, calls, voice memos), "
+    "with transcripts, summaries, action items and daily highlights. Use search_recordings to find what was said "
+    "about a topic, person or company; list_recordings to browse by date, tag or speaker; get_recording for one "
+    "recording's summary, action items and transcript; get_transcript to page through a long transcript. "
+    "Cite recordings by title and date, and include the [m:ss] timestamp and link when quoting. "
+    "Dates are YYYY-MM-DD in the user's time zone."
+)
+
+server = MCPServer(name="pocket-library", title="Pocket Library", version=__version__, instructions=INSTRUCTIONS,
+                   website_url="https://github.com/mstras/pocket-sync")
+
+
+def who(ctx: Context) -> dict:
+    u = token_user(bearer(ctx.headers))
+    if not u:
+        raise ToolError("Not authorised: create an access token in Pocket Library → Settings → Claude connector")
+    return u
+
+
+def link(rec_id: str) -> str | None:
+    from .delivery import public_url
+    return f"{public_url()}/#{rec_id}" if public_url() else None
+
+
+def local(iso: str, tz: ZoneInfo, fmt="%Y-%m-%d %H:%M") -> str:
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(tz).strftime(fmt)
+    except Exception:
+        return (iso or "")[:16]
+
+
+def entries(u: dict, date_from: str = "", date_to: str = "", tag: str = "", speaker: str = "") -> list[dict]:
+    tz = ZoneInfo(user_settings(u["id"])["timezone"])
+    out = []
+    for (uid, _), e in INDEX.items():
+        if uid != u["id"]:
+            continue
+        day = local(e.get("recording_at") or "", tz, "%Y-%m-%d")
+        if (date_from and day < date_from) or (date_to and day > date_to):
+            continue
+        if tag and tag.lower() not in {(t["name"] or "").lower() for t in e["tags"]}:
+            continue
+        if speaker and not any(speaker.lower() in s.lower() for s in e["speakers"]):
+            continue
+        out.append(e)
+    return sorted(out, key=lambda e: e.get("recording_at") or "", reverse=True)
+
+
+def meta(e: dict, tz: ZoneInfo) -> dict:
+    return {"id": e["id"], "title": e["title"], "when": local(e.get("recording_at") or "", tz),
+            "minutes": round((e.get("duration") or 0) / 60), "speakers": e["speakers"],
+            "tags": [t["name"] for t in e["tags"]], "link": link(e["id"])}
+
+
+def check_date(v: str, name: str):
+    if v and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        raise ToolError(f"{name} must be YYYY-MM-DD")
+
+
+@server.tool(title="Search recordings", annotations=READ)
+def search_recordings(query: str, ctx: Context, date_from: str = "", date_to: str = "", tag: str = "",
+                      speaker: str = "", limit: int = 10) -> str:
+    """Full-text search across the user's recordings: transcripts, summaries, titles, speakers and tags.
+    Returns the best-matching passages with recording title, date, timestamp and link.
+    Optional filters: date_from/date_to (YYYY-MM-DD), tag, speaker (name). limit: 1-25 passages."""
+    u = who(ctx)
+    check_date(date_from, "date_from"), check_date(date_to, "date_to")
+    tz = ZoneInfo(user_settings(u["id"])["timezone"])
+    allowed = {e["id"] for e in entries(u, date_from, date_to, tag, speaker)}
+    hits = [h for h in search_chunks(u["id"], query, 80) if h["rec_id"] in allowed][:max(1, min(limit, 25))]
+    if not hits:
+        return json.dumps({"query": query, "results": [], "note": "No matching passages. Try other words, or list_recordings."})
+    results = []
+    for h in hits:
+        e = INDEX.get((u["id"], h["rec_id"]))
+        results.append({"recording_id": h["rec_id"], "title": h["title"],
+                        "when": local(e.get("recording_at") or "", tz) if e else h["date"],
+                        "at": ts(h["start"]) if h.get("start") is not None else "summary",
+                        "passage": h["text"][:1200], "link": link(h["rec_id"])})
+    return json.dumps({"query": query, "results": results}, ensure_ascii=False)
+
+
+@server.tool(title="List recordings", annotations=READ)
+def list_recordings(ctx: Context, date_from: str = "", date_to: str = "", tag: str = "", speaker: str = "",
+                    limit: int = 25, offset: int = 0) -> str:
+    """List the user's recordings, newest first, with title, date/time, length, speakers, tags and a one-line preview.
+    Filters: date_from/date_to (YYYY-MM-DD, inclusive), tag, speaker. Page with limit (max 100) and offset."""
+    u = who(ctx)
+    check_date(date_from, "date_from"), check_date(date_to, "date_to")
+    tz = ZoneInfo(user_settings(u["id"])["timezone"])
+    es = entries(u, date_from, date_to, tag, speaker)
+    page = es[max(0, offset):max(0, offset) + max(1, min(limit, 100))]
+    return json.dumps({"total": len(es), "offset": offset,
+                       "recordings": [{**meta(e, tz), "preview": (e.get("preview") or "")[:200]} for e in page]},
+                      ensure_ascii=False)
+
+
+@server.tool(title="Get a recording", annotations=READ)
+def get_recording(recording_id: str, ctx: Context, include_transcript: bool = True, max_transcript_chars: int = 40000) -> str:
+    """One recording in full: metadata, Pocket's summary, any template summaries, action items, and the transcript
+    with [m:ss] timestamps and speaker names. Long transcripts are cut at max_transcript_chars; use get_transcript
+    with an offset to read the rest."""
+    u = who(ctx)
+    try:
+        e, folder, rec, segs = load(u, recording_id)
+    except Exception:
+        raise ToolError(f"No recording with id {recording_id!r}. Use search_recordings or list_recordings to find ids.")
+    tz = ZoneInfo(user_settings(u["id"])["timezone"])
+    summ = (folder / "summary.md").read_text(encoding="utf-8") if (folder / "summary.md").exists() else ""
+    extra = {m["name"]: (folder / "summaries" / f"{tid}.md").read_text(encoding="utf-8")
+             for tid, m in summaries_meta(folder).items() if (folder / "summaries" / f"{tid}.md").exists()}
+    text = transcript_text(segs) if include_transcript else ""
+    limit = max(2000, min(max_transcript_chars, 200000))
+    return json.dumps({**meta(e, tz), "pocket_summary": summ, "other_summaries": extra,
+                       "action_items": [{"text": i["text"], "done": i["done"], "owner": i.get("owner") or ""}
+                                        for i in action_items(folder, rec)],
+                       "transcript": text[:limit], "transcript_chars": len(text),
+                       "transcript_truncated": len(text) > limit}, ensure_ascii=False)
+
+
+@server.tool(title="Read a transcript", annotations=READ)
+def get_transcript(recording_id: str, ctx: Context, offset: int = 0, max_chars: int = 40000) -> str:
+    """Page through a recording's transcript (speaker names and [m:ss] timestamps). Start at offset 0 and pass
+    next_offset to continue."""
+    u = who(ctx)
+    try:
+        e, folder, rec, segs = load(u, recording_id)
+    except Exception:
+        raise ToolError(f"No recording with id {recording_id!r}.")
+    text = transcript_text(segs)
+    limit = max(2000, min(max_chars, 200000))
+    part = text[max(0, offset):max(0, offset) + limit]
+    nxt = offset + len(part)
+    return json.dumps({"id": e["id"], "title": e["title"], "offset": offset, "text": part, "total_chars": len(text),
+                       "next_offset": nxt if nxt < len(text) else None}, ensure_ascii=False)
+
+
+@server.tool(title="Action items", annotations=READ)
+def get_action_items(ctx: Context, date_from: str = "", date_to: str = "", open_only: bool = True,
+                     speaker: str = "", limit: int = 100) -> str:
+    """Action items across recordings (from Pocket and AI extraction), newest recordings first.
+    Filters: date_from/date_to (YYYY-MM-DD), speaker; open_only skips items marked done."""
+    u = who(ctx)
+    check_date(date_from, "date_from"), check_date(date_to, "date_to")
+    tz = ZoneInfo(user_settings(u["id"])["timezone"])
+    out = []
+    for e in entries(u, date_from, date_to, "", speaker):
+        _, folder, rec, _ = load(u, e["id"])
+        for i in action_items(folder, rec):
+            if open_only and i["done"]:
+                continue
+            out.append({"item": i["text"], "owner": i.get("owner") or "", "done": i["done"],
+                        "recording": e["title"], "recording_id": e["id"], "when": local(e.get("recording_at") or "", tz),
+                        "link": link(e["id"])})
+            if len(out) >= max(1, min(limit, 500)):
+                break
+        if len(out) >= limit:
+            break
+    return json.dumps({"count": len(out), "items": out}, ensure_ascii=False)
+
+
+@server.tool(title="Daily Highlights", annotations=READ)
+def get_daily_highlights(ctx: Context, day: str = "", limit: int = 7) -> str:
+    """The user's Daily Highlights digests. Give day (YYYY-MM-DD) for one day, or leave it empty for the most recent
+    ones (up to limit)."""
+    u = who(ctx)
+    check_date(day, "day")
+    with db() as c:
+        if day:
+            rows = c.execute("SELECT day, content FROM highlights WHERE user_id=? AND day=?", (u["id"], day)).fetchall()
+        else:
+            rows = c.execute("SELECT day, content FROM highlights WHERE user_id=? ORDER BY day DESC LIMIT ?",
+                             (u["id"], max(1, min(limit, 60)))).fetchall()
+    return json.dumps({"highlights": [{"day": r["day"], "content": r["content"]} for r in rows],
+                       "note": "" if rows else "No highlights yet for that range. They're written in Pocket Library "
+                                               "(Highlights tab or Settings)."}, ensure_ascii=False)
+
+
+@server.tool(title="Library overview", annotations=READ)
+def library_overview(ctx: Context) -> str:
+    """Overview of the user's library: number of recordings, date range, total hours, tags and the most frequent
+    speakers. Good first call for broad questions."""
+    u = who(ctx)
+    tz = ZoneInfo(user_settings(u["id"])["timezone"])
+    es = entries(u)
+    from collections import Counter
+    spk = Counter(s for e in es for s in e["speakers"])
+    tags = Counter(t["name"] for e in es for t in e["tags"] if t["name"])
+    return json.dumps({"user": u["username"], "recordings": len(es),
+                       "first": local(es[-1]["recording_at"], tz, "%Y-%m-%d") if es else None,
+                       "latest": local(es[0]["recording_at"], tz, "%Y-%m-%d") if es else None,
+                       "hours": round(sum((e.get("duration") or 0) for e in es) / 3600, 1),
+                       "tags": dict(tags.most_common(30)), "speakers": dict(spk.most_common(30)),
+                       "time_zone": str(tz)}, ensure_ascii=False)
+
+
+mcp_app = server.streamable_http_app(
+    streamable_http_path="/mcp", stateless_http=True, json_response=True,
+    # every request must carry the user's token, which a browser can't attach, so DNS-rebinding protection
+    # (which would reject your real hostname) isn't needed
+    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+
+
+class MCPGate:
+    """ASGI wrapper: /mcp goes to the MCP app after a token check; everything else to FastAPI."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].rstrip("/") == "/mcp":
+            headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+            if scope["method"] != "OPTIONS" and not token_user(bearer(headers)):
+                body = json.dumps({"error": "unauthorized", "message": "Send Authorization: Bearer <token>. Create a "
+                                   "token in Pocket Library → Settings → Claude connector."}).encode()
+                await send({"type": "http.response.start", "status": 401,
+                            "headers": [(b"content-type", b"application/json")]})
+                await send({"type": "http.response.body", "body": body})
+                return
+            scope = {**scope, "path": "/mcp", "raw_path": b"/mcp"}
+            await mcp_app(scope, receive, send)
+            return
+        await self.app(scope, receive, send)

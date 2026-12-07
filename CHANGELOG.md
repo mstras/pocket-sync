@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.0 — 2026-12-06
+
+### Added
+- **Claude connector:** Pocket Library is now a read-only MCP server at `/mcp` (Streamable HTTP, built on the official `mcp` SDK). Add it to Claude as a custom connector and ask about your recordings in any chat.
+- Seven read-only tools: `search_recordings`, `list_recordings`, `get_recording`, `get_transcript`, `get_action_items`, `get_daily_highlights` and `library_overview`. Results link back into Pocket Library.
+- **Personal access tokens** under Settings → Claude connector: create, see when each was last used, and revoke. Each token only sees its owner's library. Tokens are stored hashed and shown only once.
+
 ## v1.2.0 — 2026-12-06
 
 Pocket's Pro features, self-hosted. Every AI feature runs on Gemini or your own Ollama, chosen per feature in Settings → AI.

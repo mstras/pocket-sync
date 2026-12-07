@@ -8,6 +8,10 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 
 ![Desktop — summary](docs/mockups/desktop-summary-light.png)
 
+## What's new in 1.3.0
+
+- **Claude connector:** search your recordings from any Claude chat. Pocket Library is now a read-only MCP server at `/mcp`; see [Use your recordings in Claude](#use-your-recordings-in-claude).
+
 ## What's new in 1.2.0
 
 - **Ask Pocket** and **Deep Research** across your recordings, with citations that jump to the exact moment
@@ -33,13 +37,14 @@ Full details are in the [changelog](CHANGELOG.md).
 | Summaries emailed to you | Through your own SMTP server, for each new recording. |
 | Daily Highlights | A daily digest at the hour you choose, in the app and by email. |
 | Exports: PDF, DOCX, Markdown, bulk export, no branding | PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON and audio. Bulk **ZIP** export of any selection. No branding. |
+| Use your recordings in Claude | **Claude connector** (MCP): Claude can search, read and cite your recordings from any chat. |
 | Task and notes apps | **Todoist, Google Tasks, Linear, Asana, ClickUp, Notion** and **Google Keep** (Workspace accounts only). Send action items by hand, or automatically for every new recording. |
 
-All AI features run on **Gemini** or your own **Ollama**, chosen per feature by an admin.
+All AI features run on **Gemini** or your own **Ollama**, chosen per feature by an admin. And with the **Claude connector**, Claude itself can search your library.
 
 ## Screenshots
 
-Taken from the real v1.2.0 app running against sample data (headless Chrome; desktop at 1440×900, phone at 390×844). The files are in [`docs/mockups/`](docs/mockups).
+Taken from the real v1.3.0 app running against sample data (headless Chrome; desktop at 1440×900, phone at 390×844). The files are in [`docs/mockups/`](docs/mockups).
 
 ### Desktop
 
@@ -79,6 +84,10 @@ Taken from the real v1.2.0 app running against sample data (headless Chrome; des
 | --- |
 | <img src="docs/mockups/desktop-login-light.png" alt="Sign in"> |
 
+| Claude connector |
+|---|
+| <img src="docs/mockups/desktop-claude-connector-light.png" alt="Claude connector settings"> |
+
 ### Phone
 
 | Library — light | Library — dark | Connect your Pocket |
@@ -93,9 +102,9 @@ Taken from the real v1.2.0 app running against sample data (headless Chrome; des
 | --- | --- | --- |
 | <img src="docs/mockups/phone-ask-light.png" alt="Ask Pocket" width="240"> | <img src="docs/mockups/phone-infographic-light.png" alt="Infographic" width="240"> | <img src="docs/mockups/phone-highlights-light.png" alt="Daily Highlights" width="240"> |
 
-| Settings — light | Settings — dark |
-| --- | --- |
-| <img src="docs/mockups/phone-settings-light.png" alt="Settings — light" width="240"> | <img src="docs/mockups/phone-settings-dark.png" alt="Settings — dark" width="240"> |
+| Settings — light | Settings — dark | Claude connector |
+| --- | --- | --- |
+| <img src="docs/mockups/phone-settings-light.png" alt="Settings — light" width="240"> | <img src="docs/mockups/phone-settings-dark.png" alt="Settings — dark" width="240"> | <img src="docs/mockups/phone-claude-connector-light.png" alt="Claude connector" width="240"> |
 
 ## Users
 
@@ -146,6 +155,23 @@ The admin adds an SMTP server: for Gmail that's `smtp.gmail.com`, port 587, STAR
 
 Turn on **Send automatically** on any app to send new recordings' action items (or a page) as they arrive. Nothing is sent twice.
 
+## Use your recordings in Claude
+
+Pocket Library includes a **read-only MCP server** at `/mcp`, so Claude can search and read your recordings in any chat: “what did Dana say about EPD repurchase last week?”, “list everything I committed to in November”, “summarise my calls with Westfield”.
+
+1. In Pocket Library, open **Settings → Claude connector**, create a token and copy it. It's shown only once.
+2. In Claude, open **Settings → Connectors → Add custom connector**. Name it *Pocket Library* and paste the connector URL (for example `https://pocket.example.com/mcp`).
+3. For sign-in choose none, and under **Request headers** add `Authorization` with the value `Bearer psk_…` (your token).
+4. Turn the connector on in a chat.
+
+**Tools Claude gets:** `search_recordings` (full-text search with date, tag and speaker filters), `list_recordings`, `get_recording` (summaries, action items and transcript), `get_transcript` (paged), `get_action_items` (across recordings), `get_daily_highlights` and `library_overview`. Every tool is read-only: Claude can't change, send or delete anything.
+
+**Requirements and safety**
+- Claude connects from Anthropic's cloud, so `/mcp` must be reachable from the internet over **HTTPS on the standard port** through your reverse proxy. Set the public URL under Settings → Email server so the right address is shown.
+- Each token only sees its owner's library. Revoke a token in Settings and it stops working immediately. Tokens are stored as SHA-256 hashes.
+- Results include links back into Pocket Library, so Claude can point you to the exact recording.
+- Other MCP clients (Claude Code, Claude Desktop, any MCP-compatible tool) can use the same URL and header.
+
 ## Layout on disk
 
 ```
@@ -170,7 +196,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.2.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.3.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 
@@ -225,6 +251,7 @@ Everything the app does goes through a JSON API that you can call yourself with 
 | Apps | `GET /api/integrations`, `PUT/DELETE /api/integrations/{app}`, `POST …/send`, Google OAuth at `/api/integrations/google/start` |
 | Settings | `GET/PUT /api/settings`, `POST /api/email/test`; admin: `/api/admin/ai`, `/api/admin/email`, `/api/admin/google`, `/api/users` |
 | Jobs | Long tasks return `{"job": id}`; poll `GET /api/jobs/{id}` |
+| Claude connector | `POST /mcp` (MCP Streamable HTTP, `Authorization: Bearer psk_…`), `GET/POST /api/tokens`, `DELETE /api/tokens/{id}` |
 | Sync | `POST /webhook` (HMAC; the signature identifies the user), `POST /sync[?full=true]` (admin session or `Bearer $ADMIN_TOKEN`), `GET /healthz` |
 
 Requests that change things only accept JSON bodies, and failed sign-ins are rate-limited (10 per IP per 10 minutes).

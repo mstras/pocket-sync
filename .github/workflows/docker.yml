@@ -54,6 +54,8 @@ jobs:
           echo "login redirected to $dest"
           case "$dest" in *error*|"") exit 1;; esac
           test "$(sudo stat -c %u /tmp/ps-data/state.db)" = 1000
+          # Claude connector: /mcp must refuse requests without a token
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:18080/mcp)" = 401
           docker logs ps
 
       - name: Container logs

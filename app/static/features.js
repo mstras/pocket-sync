@@ -404,6 +404,9 @@ PF.renderSettings = async (me) => {
   <section class="sec"><h4>Task &amp; notes apps</h4>
     <p class="help">Send action items to your task app, or a summary page to your notes app. Turn on “Send automatically” to do it for every new recording.</p>
     <div id="integList">${P.map(p => integCard(p)).join("")}</div></section>
+  <section class="sec" id="claudeSec"><h4>Claude connector</h4>
+    <p class="help">Let Claude search your recordings: ask “what did Dana say about EPD last week?” in any Claude chat. Claude gets <b>read-only</b> access to <b>your</b> library only, with the token you create here.</p>
+    <div id="claudeBody">${working("Loading…")}</div></section>
   <section class="sec"><h4>My summary templates</h4>
     <p class="help">${T.filter(t => t.builtin).length} built-in templates, plus your own. Describe the sections you want; the AI only uses what's in the recording.</p>
     <div id="tplList">${T.filter(t => !t.builtin).map(t => `<div class="tpl" data-id="${t.id}"><b>${esc(t.name)}</b><small>${esc(t.category)}</small><button class="mini" data-a="edit">Edit</button><button class="mini" data-a="del">Delete</button></div>`).join("") || `<p class="help" style="color:var(--ink-3)">None yet.</p>`}</div>
@@ -424,7 +427,33 @@ PF.renderSettings = async (me) => {
     if (b.dataset.a === "edit") { val("tId").value = id; val("tName").value = t.name; val("tCat").value = t.category; val("tInstr").value = t.instructions; val("tName").focus(); }
     else { if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; } await api(`/api/templates/${id}`, { method: "DELETE" }); PF.renderSettings(me); } };
   wireIntegs();
+  PF.renderConnector();
   if (me.is_admin) PF.renderAdmin();
+};
+PF.renderConnector = async (fresh) => {
+  const box = $("#claudeBody"); if (!box) return;
+  const T = await api("/api/tokens");
+  const local = /\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|:\d+\/mcp$|^http:/.test(T.mcp_url);
+  box.innerHTML = `
+    <div class="field"><span>Connector URL</span><div class="copy"><code>${esc(T.mcp_url)}</code><button data-copy="${esc(T.mcp_url)}">Copy</button></div></div>
+    ${local ? `<p class="help" style="color:var(--accent)">Claude connects from Anthropic's cloud, so this must be a public <b>https</b> address on the standard port. An admin can set the public URL in Settings → Email server.</p>` : ""}
+    ${fresh ? `<div class="newsum"><b style="font-size:14px">Your new token. Copy it now; it won't be shown again.</b>
+      <div class="copy" style="margin-top:8px"><code>${esc(fresh)}</code><button data-copy="${esc(fresh)}">Copy</button></div>
+      <p class="desc">Header to add in Claude: <code>Authorization</code> = <code>Bearer ${esc(fresh.slice(0, 10))}…</code></p></div>` : ""}
+    <ol class="steps">
+      <li>In Claude, open <b>Settings → Connectors</b> and choose <b>Add custom connector</b>.</li>
+      <li>Name it <b>Pocket Library</b> and paste the connector URL above.</li>
+      <li>For sign-in choose none, and under <b>Request headers</b> add <code>Authorization</code> with the value <code>Bearer</code>, a space, and your token.</li>
+      <li>Turn the connector on in a chat and ask about your recordings.</li></ol>
+    <ul class="users">${T.tokens.map(t => `<li data-tid="${t.id}"><span class="av">${I.spark}</span><span class="nm"><b>${esc(t.name)} <span class="badge">…${esc(t.hint)}</span></b>
+      <small>Created ${esc(ago(t.created_at))} · ${t.last_used ? "last used " + esc(ago(t.last_used)) : "never used"}</small></span>
+      <span class="acts"><button class="btn danger" data-revoke="${t.id}">Revoke</button></span></li>`).join("")}</ul>
+    <div class="inline"><input id="tokName" placeholder="Token name, e.g. Claude" value="Claude"><button class="btn ghost" id="tokMake">Create token</button></div>`;
+  box.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); } catch { toast("Select it and copy"); } });
+  $("#tokMake").onclick = async () => { const r = await api("/api/tokens", jsonOpts("POST", { name: $("#tokName").value })); PF.renderConnector(r.token); };
+  box.querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; }
+    await api(`/api/tokens/${b.dataset.revoke}`, { method: "DELETE" }); toast("Token revoked. Claude can no longer use it."); PF.renderConnector(); });
 };
 function integCard(p) {
   const c = p.config || {};
