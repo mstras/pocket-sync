@@ -11,9 +11,36 @@ const I = {
   chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
   lib: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>',
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
   print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>',
 };
 const enc = encodeURIComponent;
+PF.icons = I;
+
+/* ---------------- toast with an action (Undo) */
+PF.actionToast = (msg, label, fn) => {
+  let t = document.getElementById("atoast");
+  if (!t) { t = document.createElement("div"); t.id = "atoast"; t.className = "atoast"; document.body.appendChild(t); }
+  t.innerHTML = `<span>${esc(msg)}</span>${label ? `<button>${esc(label)}</button>` : ""}`;
+  t.classList.add("on"); clearTimeout(t._h);
+  if (label) t.querySelector("button").onclick = async () => { t.classList.remove("on"); await fn(); };
+  t._h = setTimeout(() => t.classList.remove("on"), 7000);
+};
+PF.afterDelete = async (ids) => {
+  if (state.cur && ids.includes(state.cur.id)) { state.cur = null; audio.pause(); audio.removeAttribute("src"); }
+  await loadList();
+  if (PF.view === "library") {
+    if (!state.cur && matchMedia("(min-width:821px)").matches && state.list[0]) openRec(state.list[0].id, false);
+    else if (!state.cur) { history.replaceState({}, "", location.pathname); $("#app").classList.remove("detail");
+      $("#main").innerHTML = `<div class="placeholder"><div><div class="big">Pick a recording</div>Audio, transcript and summary are all stored on this server.</div></div>`; }
+  }
+};
+PF.restore = async (ids) => {
+  document.getElementById("atoast")?.classList.remove("on");
+  for (const id of ids) await api(`/api/trash/${enc(id)}/restore`, { method: "POST" });
+  toast(ids.length > 1 ? `Restored ${ids.length} recordings` : "Recording restored"); await loadList();
+  if (ids.length === 1 && PF.view === "library") openRec(ids[0], true);
+};
 
 /* ---------------- jobs */
 PF.job = async (path, body, onProgress) => {
@@ -102,7 +129,7 @@ PF.show = (v, push, arg) => {
   audio.pause();
   if (push) history.pushState({ v }, "", "#" + v + (arg ? "/" + arg : ""));
   $("#app").classList.add("detail");
-  if (v === "ask") PF.askView(arg); else PF.highlightsView(arg);
+  if (v === "ask") PF.askView(arg); else if (v === "trash") PF.trashView(); else PF.highlightsView(arg);
 };
 const backBtn = `<button class="back" data-back><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>Library</button>`;
 function wireBack(root) { root.querySelectorAll("[data-back]").forEach(b => b.onclick = () => PF.show("library", true)); }
@@ -121,6 +148,14 @@ PF.decorateDetail = async (d) => {
     ${d.has_audio ? `<button data-v="audio">Audio<small>original</small></button>` : ""}<button data-v="json">Raw data<small>.json</small></button>
     <hr><label><input type="checkbox" id="exTr" checked> Include transcript</label>`,
     (fmt, b, m) => { const tr = m.querySelector("#exTr")?.checked ? 1 : 0; location.href = `/api/recordings/${enc(d.id)}/export/${fmt}?transcript=${tr}`; });
+  const del = document.createElement("span"); del.className = "menuwrap";
+  del.innerHTML = `<button class="iconbtn" title="Delete recording" aria-label="Delete recording">${I.trash}</button>`;
+  acts.appendChild(del);
+  del.firstChild.onclick = e => menu(e.currentTarget, `<p style="margin:6px 10px 8px;font-size:13px;color:var(--ink-2);max-width:250px">Moves it to Trash on this server for 30 days. It stays in your Pocket account and won't be downloaded again.</p>
+      <button data-v="del" style="color:var(--accent);font-weight:600">${I.trash.replace('<svg', '<svg width="15" height="15"')}Move to Trash</button>`, async () => {
+    try { await api(`/api/recordings/${enc(d.id)}`, { method: "DELETE" });
+      PF.actionToast(`Deleted “${d.title}”`, "Undo", () => PF.restore([d.id])); await PF.afterDelete([d.id]); }
+    catch (err) { toast(err.message); } });
   const ints = (await PF.integs()).filter(p => p.connected);
   if (ints.length) {
     const sd = document.createElement("span"); sd.className = "menuwrap";
@@ -353,6 +388,37 @@ PF.highlightsView = async (day) => {
     catch (err) { $("#hlBody").innerHTML = `<div class="err-line">${esc(err.message)}</div>`; } });
 };
 
+/* ---------------- Trash */
+PF.trashView = async () => {
+  const T = await api("/api/trash");
+  const row = (r, forever) => `<li data-id="${esc(r.rec_id)}"><span class="nm"><b>${esc(r.title)}</b>
+      <small>${esc((r.recording_at || "").slice(0, 10))} · ${esc(dur(r.duration))} · deleted ${esc(ago(r.deleted_at))}${forever ? "" : ` · removed for good in ${r.days_left} day${r.days_left === 1 ? "" : "s"}`}</small></span>
+      <span class="acts">${forever ? `<button class="btn ghost" data-a="resync">Sync again from Pocket</button>`
+        : `<button class="btn ghost" data-a="restore">Restore</button><button class="btn danger" data-a="purge">Delete forever</button>`}</span></li>`;
+  $("#main").innerHTML = `<div class="view"><div class="vhead">${backBtn}<h2>Trash</h2>
+      ${T.trash.length ? `<button class="btn danger" id="emptyTrash">Empty Trash</button>` : ""}
+      <div class="sub">Deleted recordings stay here for ${T.trash_days} days, then are removed from this server for good. Deleting here never deletes anything in your Pocket account.</div></div>
+    <div class="vbody"><div class="vinner">
+      ${T.trash.length ? `<ul class="users">${T.trash.map(r => row(r, false)).join("")}</ul>` : `<div class="note">Trash is empty.</div>`}
+      ${T.deleted_forever.length ? `<h4 style="font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin:30px 0 4px">Deleted for good</h4>
+        <p class="help" style="color:var(--ink-3);font-size:13.5px;margin:0 0 6px">These won't be downloaded from Pocket again unless you ask.</p>
+        <ul class="users">${T.deleted_forever.map(r => row(r, true)).join("")}</ul>` : ""}
+    </div></div></div>`;
+  wireBack($("#main"));
+  const empty = $("#emptyTrash"); if (empty) empty.onclick = async () => {
+    if (empty.dataset.sure !== "1") { empty.dataset.sure = "1"; empty.textContent = `Delete ${T.trash.length} for good?`; return; }
+    await api("/api/trash", { method: "DELETE" }); toast("Trash emptied"); await loadList(); PF.trashView(); };
+  $("#main").querySelectorAll("li[data-id] button[data-a]").forEach(b => b.onclick = async () => {
+    const id = b.closest("li").dataset.id;
+    try {
+      if (b.dataset.a === "restore") { await PF.restore([id]); PF.view === "trash" && PF.trashView(); return; }
+      if (b.dataset.a === "purge") { if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; }
+        await api(`/api/trash/${enc(id)}`, { method: "DELETE" }); toast("Deleted for good"); }
+      if (b.dataset.a === "resync") { await api(`/api/trash/${enc(id)}/resync`, { method: "POST" }); toast("It'll be downloaded from Pocket again shortly"); setTimeout(loadList, 5000); }
+      await loadList(); PF.trashView();
+    } catch (err) { toast(err.message); } });
+};
+
 /* ---------------- bulk select + export */
 PF.selected = new Set();
 PF.toggleSelect = (on) => {
@@ -362,7 +428,14 @@ PF.drawBulk = () => {
   const b = $("#bulkbar"); if (!state.selecting) { b.innerHTML = ""; return; }
   const n = PF.selected.size;
   b.innerHTML = `<span class="n">${n ? n + " selected" : "Select recordings"}</span><button class="mini" id="bkAll">${n === state.list.length ? "None" : "All"}</button>
-    <span class="menuwrap"><button class="btn" id="bkEx" ${n ? "" : "disabled"}>Export</button></span><button class="mini" id="bkX">Cancel</button>`;
+    <span class="menuwrap"><button class="btn" id="bkEx" ${n ? "" : "disabled"}>Export</button></span>
+    <button class="btn danger" id="bkDel" ${n ? "" : "disabled"}>Delete</button><button class="mini" id="bkX">Cancel</button>`;
+  $("#bkDel").onclick = async e => { const b = e.currentTarget;
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = `Delete ${n}?`; return; }
+    const ids = [...PF.selected];
+    try { await api("/api/recordings/delete", jsonOpts("POST", { ids }));
+      PF.toggleSelect(false); PF.actionToast(`Deleted ${ids.length} recording${ids.length > 1 ? "s" : ""}`, "Undo", () => PF.restore(ids)); await PF.afterDelete(ids); }
+    catch (err) { toast(err.message); } };
   $("#bkX").onclick = () => PF.toggleSelect(false);
   $("#bkAll").onclick = () => { if (PF.selected.size === state.list.length) PF.selected.clear(); else state.list.forEach(r => PF.selected.add(r.id)); renderList(); PF.drawBulk(); };
   $("#bkEx").onclick = e => menu(e.currentTarget, `<label><input type="checkbox" value="md" checked> Markdown</label><label><input type="checkbox" value="pdf"> PDF</label>

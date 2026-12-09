@@ -261,7 +261,7 @@ function dayLabel(iso){
 async function loadList(){
   const p = new URLSearchParams({q:state.q, tag:state.tag, speaker:state.speaker});
   const d = await api("/api/recordings?"+p);
-  Object.assign(state, {list:d.recordings, tags:d.tags, speakers:d.speakers, gemini:d.gemini_available, connected:d.pocket_connected});
+  Object.assign(state, {list:d.recordings, tags:d.tags, speakers:d.speakers, gemini:d.gemini_available, connected:d.pocket_connected, trash:d.trash});
   $("#count").textContent = d.recordings.length === d.total ? d.total : d.recordings.length+"/"+d.total;
   renderFilters(); renderList();
 }
@@ -299,7 +299,9 @@ function renderList(){
         ${r.has_gemini? '<span class="badge">GEMINI</span>':''}${r.has_audio? '' : '<span class="badge">NO AUDIO</span>'}</div>
     </button>`;
   }
+  if (state.trash) html += `<button class="trashlink" id="trashLink">${PF.icons.trash}Trash · ${state.trash}</button>`;
   L.innerHTML = html;
+  const tl = $("#trashLink"); if (tl) tl.onclick = e => { e.stopPropagation(); PF.show("trash", true); };
 }
 $("#list").addEventListener("click", e => { const b=e.target.closest(".item"); if (!b) return;
   if (state.selecting) { const id=b.dataset.id; PF.selected.has(id)? PF.selected.delete(id) : PF.selected.add(id); b.setAttribute("aria-checked", PF.selected.has(id)); PF.drawBulk(); return; }
@@ -453,7 +455,7 @@ function route(initial){
   if (h.startsWith("settings")) { if (h.includes("google-connected")) toast("Google Tasks connected"); if (h.includes("google-failed")) toast("Google sign-in didn't finish. Try again.");
     history.replaceState({}, "", location.pathname); openSettings(); return false; }
   const [v, arg] = h.split("/");
-  if (v==="ask" || v==="highlights") { PF.show(v, false, arg); return true; }
+  if (v==="ask" || v==="highlights" || v==="trash") { PF.show(v, false, arg); return true; }
   if (h) { PF.view="library"; openRec(h,false); return true; }
   if (!initial) { PF.show("library", false); $("#app").classList.remove("detail"); audio.pause(); }
   return false;
@@ -470,7 +472,7 @@ $("#scrim").addEventListener("click", e => { if (e.target.id==="scrim") closeSet
 addEventListener("keydown", e => { if (e.key==="Escape" && $("#scrim").classList.contains("on")) closeSettings(); });
 function closeSettings(){ $("#scrim").classList.remove("on"); }
 const jsonOpts = (method, body) => ({method, headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
-const ago = iso => { if (!iso) return ""; const m = Math.round((Date.now()-new Date(iso))/60000); return m<1? "just now" : m<60? m+" min ago" : m<1440? Math.round(m/60)+" h ago" : Math.round(m/1440)+" d ago"; };
+const ago = iso => { if (!iso) return ""; const m = Math.round((Date.now()-new Date(iso))/60000); return m<1? "just now" : m<60? m+" min ago" : m<1440? Math.round(m/60)+" h ago" : m<43200? Math.round(m/1440)+" d ago" : "on "+new Date(iso).toLocaleDateString([], {month:"short", day:"numeric", year:"numeric"}); };
 
 async function openSettings(){
   await loadMe(); $("#scrim").classList.add("on"); renderSettings();

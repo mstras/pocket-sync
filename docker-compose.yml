@@ -1,7 +1,7 @@
 services:
   pocket-sync:
     # Prebuilt image from GitHub Actions. Pin a version; bump it to upgrade.
-    image: ghcr.io/mstras/pocket-sync:1.3.1
+    image: ghcr.io/mstras/pocket-sync:1.4.0
     # To build from this repo instead, comment out "image" above and uncomment:
     # build: .
     container_name: pocket-sync

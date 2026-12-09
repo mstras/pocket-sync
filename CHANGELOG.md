@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.4.0 — 2026-12-09
+
+### Added
+- **Delete recordings.** A trash icon on each recording's page, and a **Delete** button in Select mode for several at once. Each delete shows an **Undo** message.
+- **Trash.** Deleted recordings stay in Trash for 30 days (`TRASH_DAYS`), with **Restore**, **Delete forever** and **Empty Trash**. A link at the bottom of the library shows how many are in it.
+- Deleting only affects your server; the recording stays in your Pocket account. Deleted recordings are never downloaded again by sync or webhooks, unless you choose **Sync again from Pocket** in Trash.
+- Restoring keeps summaries, speaker names, action items and infographics. Deleting for good also removes that recording's chats and sent-item history.
+- API: `DELETE /api/recordings/{id}`, `POST /api/recordings/delete`, and `/api/trash` endpoints.
+
+### Changed
+- Dates more than a month old show as a date instead of "N d ago".
+
 ## v1.3.1 — 2026-12-09
 
 ### Fixed

@@ -8,6 +8,11 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 
 ![Desktop — summary](docs/mockups/desktop-summary-light.png)
 
+## What's new in 1.4.0
+
+- **Delete recordings** from the library, one at a time or several at once, with **Undo**. Deleted recordings go to **Trash** for 30 days, where you can restore them or delete them for good. See [Deleting recordings](#deleting-recordings).
+- Gemini overload (`503 UNAVAILABLE`) is now retried automatically, with fallback models and optional Ollama (from 1.3.1).
+
 ## What's new in 1.3.0
 
 - **Claude connector:** search your recordings from any Claude chat. Pocket Library is now a read-only MCP server at `/mcp`; see [Use your recordings in Claude](#use-your-recordings-in-claude).
@@ -84,9 +89,9 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 | --- |
 | <img src="docs/mockups/desktop-login-light.png" alt="Sign in"> |
 
-| Claude connector |
-|---|
-| <img src="docs/mockups/desktop-claude-connector-light.png" alt="Claude connector settings"> |
+| Claude connector | Trash |
+|---|---|
+| <img src="docs/mockups/desktop-claude-connector-light.png" alt="Claude connector settings"> | <img src="docs/mockups/desktop-trash-light.png" alt="Trash"> |
 
 ### Phone
 
@@ -102,9 +107,9 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 | --- | --- | --- |
 | <img src="docs/mockups/phone-ask-light.png" alt="Ask Pocket" width="240"> | <img src="docs/mockups/phone-infographic-light.png" alt="Infographic" width="240"> | <img src="docs/mockups/phone-highlights-light.png" alt="Daily Highlights" width="240"> |
 
-| Settings — light | Settings — dark | Claude connector |
-| --- | --- | --- |
-| <img src="docs/mockups/phone-settings-light.png" alt="Settings — light" width="240"> | <img src="docs/mockups/phone-settings-dark.png" alt="Settings — dark" width="240"> | <img src="docs/mockups/phone-claude-connector-light.png" alt="Claude connector" width="240"> |
+| Settings — light | Settings — dark | Claude connector | Trash |
+| --- | --- | --- | --- |
+| <img src="docs/mockups/phone-settings-light.png" alt="Settings — light" width="180"> | <img src="docs/mockups/phone-settings-dark.png" alt="Settings — dark" width="180"> | <img src="docs/mockups/phone-claude-connector-light.png" alt="Claude connector" width="180"> | <img src="docs/mockups/phone-trash-light.png" alt="Trash" width="180"> |
 
 ## Users
 
@@ -115,7 +120,7 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 
 ## Using Pocket Library
 
-- **Library:** recordings grouped by day, full-text search across titles, transcripts, summaries and speakers, and tag and speaker filters. **Select** lets you pick recordings for a bulk ZIP export.
+- **Library:** recordings grouped by day, full-text search across titles, transcripts, summaries and speakers, and tag and speaker filters. **Select** lets you pick recordings for a bulk ZIP export or to delete them.
 - **Summary tab:** Pocket's summary plus any you've written with a template, as tabs. **New summary** offers 90 templates. Below the summary is an action-item list: **Find with AI** adds items Pocket missed, and each item, or all of them, can be sent to a connected app. A label shows where each item has already been sent.
 - **Transcript tab:** click any line to play from there; the current line follows playback. The speaker chips at the top let you type names or use **Name with AI**. Names you type are never overwritten.
 - **Ask tab:** a chat about one recording. Citations like `1 · 11:26` jump to that moment.
@@ -124,6 +129,14 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 - **Highlights** (top nav): your Daily Highlights by day. **Write highlights** makes today's or yesterday's on demand.
 - **Export:** PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON or the original audio, with or without the transcript.
 - **Send:** one task per action item (Todoist, Google Tasks, Linear, Asana, ClickUp), or one page per recording with the summary and a checklist (Notion, Google Keep).
+
+### Deleting recordings
+
+- **Delete** a recording with the trash icon on its page, or pick several in **Select** mode and press **Delete**. A message with **Undo** appears for a few seconds.
+- Deleted recordings go to **Trash** (link at the bottom of the library). From there you can **Restore** one, **Delete forever**, or **Empty Trash**. Anything in Trash longer than 30 days is deleted for good automatically (change this with `TRASH_DAYS` in `.env`).
+- **Only this server is affected.** Pocket's API has no way to delete recordings, so the recording stays in your Pocket account. Pocket Library remembers what you deleted and won't download it again, even on a full sync.
+- Changed your mind after deleting for good? It's listed under **Deleted for good** in Trash; **Sync again from Pocket** downloads it again.
+- Restoring brings back everything: summaries, speaker names, action items and infographics. Deleting for good also removes that recording's chats.
 
 ## Setting up AI, email and apps
 
@@ -188,6 +201,7 @@ data/
     infographic.json
     recording.json        # full API response
   users/<username>/deleted/   # recordings deleted in Pocket (moved, never removed)
+  users/<username>/trash/     # recordings you deleted here; removed after TRASH_DAYS
   removed-users/              # files of users an admin removed
   exports/<username>/         # bulk-export ZIPs, deleted after a day
   state.db                    # users, settings, chats, highlights, app connections
@@ -197,7 +211,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.3.1`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.4.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 
@@ -243,7 +257,8 @@ Everything the app does goes through a JSON API that you can call yourself with 
 
 | Area | Endpoints |
 |---|---|
-| Recordings | `GET /api/recordings` (`q`, `tag`, `speaker`, `date_from`, `date_to`), `GET /api/recordings/{id}`, `GET …/audio`, `POST …/sync`, `POST …/gemini` |
+| Recordings | `GET /api/recordings` (`q`, `tag`, `speaker`, `date_from`, `date_to`), `GET /api/recordings/{id}`, `GET …/audio`, `POST …/sync`, `POST …/gemini`, `DELETE /api/recordings/{id}`, `POST /api/recordings/delete` (`ids`) |
+| Trash | `GET /api/trash`, `POST /api/trash/{id}/restore`, `DELETE /api/trash/{id}`, `DELETE /api/trash` (empty), `POST /api/trash/{id}/resync` |
 | Summaries | `GET /api/templates`, `POST/PUT/DELETE /api/templates[/{id}]`, `GET/POST …/summaries`, `DELETE …/summaries/{template}` |
 | Speakers & actions | `GET/PUT …/speakers`, `POST …/speakers/auto`, `GET …/actions`, `POST …/actions/extract` |
 | Ask | `GET/POST /api/chats`, `GET/DELETE /api/chats/{id}`, `POST /api/chats/{id}/messages` (`mode`: `ask` or `research`), `POST …/messages/{mid}/infographic` |

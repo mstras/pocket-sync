@@ -304,6 +304,8 @@ async def scheduler():
                     log.info("[%s] Daily Highlights for %s done", u["username"], day)
                 except Exception as ex:
                     log.warning("[%s] Daily Highlights failed: %s", u["username"], getattr(ex, "detail", ex))
+            from .trash import purge_expired
+            purge_expired()
             exp = DATA_DIR / "exports"
             if exp.is_dir():
                 for f in exp.glob("*/*.zip"):

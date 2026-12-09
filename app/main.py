@@ -309,6 +309,9 @@ locks: dict[tuple, asyncio.Lock] = {}
 
 async def sync_recording(u: dict, rec_id: str, force: bool = False, listed: dict | None = None):
     uid = u["id"]
+    from .trash import is_tombstoned
+    if is_tombstoned(uid, rec_id):
+        return  # the user deleted it here; don't download it again
     async with locks.setdefault((uid, rec_id), asyncio.Lock()):
         state = get_state(uid, rec_id)
         audio_ok = not DOWNLOAD_AUDIO or (state and state["has_audio"] and state["folder"]
@@ -516,7 +519,9 @@ async def lifespan(_: FastAPI):
     from .delivery import scheduler
     init_feature_tables()
     from .connector import init_connector_tables, mcp_app
+    from .trash import init_trash_tables
     init_connector_tables()
+    init_trash_tables()
     bootstrap()
     build_index()
     client = httpx.AsyncClient(timeout=60)
@@ -772,7 +777,9 @@ async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = 
     tags = sorted({t["name"]: t for e in mine for t in e["tags"] if t["name"]}.values(),
                   key=lambda t: t["name"].lower())
     speakers = sorted({s for e in mine for s in e["speakers"]})
-    return {"recordings": out, "tags": tags, "speakers": speakers, "total": len(mine),
+    with db() as c:
+        in_trash = c.execute("SELECT COUNT(*) FROM tombstones WHERE user_id=? AND purged=0", (u["id"],)).fetchone()[0]
+    return {"recordings": out, "tags": tags, "speakers": speakers, "total": len(mine), "trash": in_trash,
             "gemini_available": bool(GEMINI_API_KEY), "pocket_connected": bool(u["pocket_api_key"])}
 
 
@@ -853,11 +860,13 @@ async def admin_sync_all(request: Request, full: bool = False):
 
 # ---------------------------------------------------------------- feature routers
 from . import connector as _connector, delivery as _delivery, features as _features, integrations as _integrations  # noqa: E402
+from . import trash as _trash  # noqa: E402
 
 app.include_router(_features.router)
 app.include_router(_delivery.router)
 app.include_router(_integrations.router)
 app.include_router(_connector.router)
+app.include_router(_trash.router)
 app.add_middleware(_connector.MCPGate)  # /mcp → read-only MCP server for Claude
 
 
