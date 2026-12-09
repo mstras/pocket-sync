@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.3.1 — 2026-12-09
+
+### Fixed
+- **Summaries and other AI features failed at once with `Gemini error: 503 UNAVAILABLE … high demand`.** Pocket Library now retries temporary Gemini errors (503, 429, 500, 502, 504 and timeouts) with increasing waits. If the model stays busy, it tries fallback models (default `gemini-3.5-flash-lite`), then your Ollama if one is configured. The progress line shows each retry.
+- Gemini transcripts get the same retries and fallbacks.
+- When everything is still busy, the error explains that it's temporary and what an admin can change, instead of showing Google's raw error.
+- Real errors, such as an invalid API key, are still reported straight away and aren't retried.
+
+### Added
+- Settings → AI (admin): **fallback models** and **use Ollama if Gemini stays busy**. New optional `.env` settings: `GEMINI_FALLBACK_MODELS`, `GEMINI_RETRIES`, `FALLBACK_TO_OLLAMA`.
+- **Test Gemini** now says when the key and model are fine but Gemini is just overloaded.
+
 ## v1.3.0 — 2026-12-06
 
 ### Added
