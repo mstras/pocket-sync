@@ -131,6 +131,7 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 
 - **Gemini:** set `GEMINI_API_KEY` in `.env`, and optionally `GEMINI_MODEL`. Gemini handles long recordings in one pass.
 - **Ollama:** enter its URL (for example `http://ollama:11434`) and a model (for example `llama3.1:8b`). It's free and private. Long recordings are condensed chunk by chunk first, so it's slower and less precise.
+- **When Gemini is overloaded** (503 "high demand") or rate-limited (429), Pocket Library retries with increasing waits, then tries your **fallback models** (default `gemini-3.5-flash-lite`), then **Ollama** if one is set up. The progress line shows what's happening. Change these under Settings → AI or with `GEMINI_FALLBACK_MODELS`, `GEMINI_RETRIES` and `FALLBACK_TO_OLLAMA`.
 - **Per feature:** choose Gemini or Ollama separately for summaries, speaker names, Ask, Deep Research, infographics, Daily Highlights and action-item extraction. **Test** buttons check each provider.
 
 ### Automations (each user: Settings → Summaries & automation)
@@ -196,7 +197,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.3.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.3.1`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 

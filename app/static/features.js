@@ -505,6 +505,8 @@ PF.renderAdmin = async () => {
     <label class="field"><span>Gemini model</span><input type="text" id="aGm" value="${esc(A.gemini_model)}"></label>
     <label class="field"><span>Ollama URL</span><input type="text" id="aOu" value="${esc(A.ollama_url)}" placeholder="http://ollama:11434"></label>
     <label class="field"><span>Ollama model</span><input type="text" id="aOm" value="${esc(A.ollama_model)}" placeholder="llama3.1:8b"></label></div>
+    <label class="field"><span>If Gemini is overloaded, try these models next (comma-separated)</span><input type="text" id="aFb" value="${esc(A.gemini_fallback_models || "")}" placeholder="gemini-3.5-flash-lite"></label>
+    ${sw("aFbO", A.fallback_to_ollama, "If Gemini is still busy after retries, use Ollama instead" + (A.ollama_available ? "" : " (needs an Ollama URL)"))}
     <p class="help" style="margin-top:12px">Per feature (optional):</p>
     ${Object.entries(A.feature_names).map(([k, n]) => `<div class="feat"><span>${esc(n)}</span><select data-feat="${k}"><option value="">Default</option><option value="gemini"${A.features?.[k] === "gemini" ? " selected" : ""}>Gemini</option><option value="ollama"${A.features?.[k] === "ollama" ? " selected" : ""}>Ollama</option></select></div>`).join("")}
     <div class="err-line" id="aErr"></div><div class="rowbtns"><button class="btn ghost" id="aSave">Save</button><button class="mini" data-test="gemini">Test Gemini</button><button class="mini" data-test="ollama">Test Ollama</button></div></section>
@@ -528,7 +530,7 @@ PF.renderAdmin = async () => {
     <div class="err-line" id="gErr"></div><div class="rowbtns"><button class="btn ghost" id="gSave">Save</button>${G.keep_service_account ? `<button class="btn danger" id="gRm">Remove Keep account</button>` : ""}</div></section>`;
   const v = id => $("#" + id);
   v("aSave").onclick = async () => { const features = {}; box.querySelectorAll("[data-feat]").forEach(s => { if (s.value) features[s.dataset.feat] = s.value; });
-    try { await api("/api/admin/ai", jsonOpts("PUT", { provider: v("aProv").value, gemini_model: v("aGm").value, ollama_url: v("aOu").value, ollama_model: v("aOm").value, features })); toast("AI settings saved"); await PF.settings(true); } catch (err) { v("aErr").textContent = err.message; } };
+    try { await api("/api/admin/ai", jsonOpts("PUT", { provider: v("aProv").value, gemini_model: v("aGm").value, ollama_url: v("aOu").value, ollama_model: v("aOm").value, gemini_fallback_models: v("aFb").value, fallback_to_ollama: v("aFbO").checked, features })); toast("AI settings saved"); await PF.settings(true); } catch (err) { v("aErr").textContent = err.message; } };
   box.querySelectorAll("[data-test]").forEach(b => b.onclick = async () => { v("aErr").textContent = "Testing…";
     try { const r = await api("/api/admin/ai/test", jsonOpts("POST", { provider: b.dataset.test })); v("aErr").textContent = ""; toast(`${b.dataset.test === "gemini" ? "Gemini" : "Ollama"} replied: ${r.reply}`); } catch (err) { v("aErr").textContent = err.message; } });
   v("eSave").onclick = async () => { try { await api("/api/admin/email", jsonOpts("PUT", { host: v("eHost").value, port: v("ePort").value, security: v("eSec").value, from_addr: v("eFrom").value, username: v("eUser").value, password: v("ePass").value, public_url: v("ePub").value })); toast("Email server saved"); PF.renderSettings(ME); } catch (err) { v("eErr").textContent = err.message; } };

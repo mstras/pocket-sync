@@ -297,7 +297,10 @@ async def download_audio(u: dict, rec_id: str, folder: Path) -> Path | None:
 
 async def run_gemini(rec: dict, folder: Path, audio: Path):
     log.info("%s: transcribing with %s", rec.get("id"), GEMINI_MODEL)
-    text = await asyncio.to_thread(gemini_transcribe_sync, audio, GEMINI_API_KEY, GEMINI_MODEL)
+    from . import ai
+    cfg = ai.config()
+    text = await asyncio.to_thread(gemini_transcribe_sync, audio, GEMINI_API_KEY, cfg["gemini_model"],
+                                   ai.fallback_models(cfg)[1:])
     write_text(folder / "transcript.gemini.md", f"# {rec.get('title') or 'Untitled'}\n\n{text}")
 
 # ---------------------------------------------------------------- sync engine

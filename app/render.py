@@ -101,18 +101,22 @@ GEMINI_PROMPT = (
 )
 
 
-def gemini_transcribe_sync(audio: Path, api_key: str, model: str) -> str:
+def gemini_transcribe_sync(audio: Path, api_key: str, model: str, fallbacks: list[str] | None = None) -> str:
+    """Transcribe with Gemini; retries and falls back to other models when Gemini is overloaded."""
     from google import genai
 
+    from .ai import with_retries_sync
+
     g = genai.Client(api_key=api_key)
-    f = g.files.upload(file=str(audio))
+    f = with_retries_sync(lambda _m: g.files.upload(file=str(audio)), [model], "Gemini")
     try:
         for _ in range(120):
             if getattr(f.state, "name", str(f.state)) != "PROCESSING":
                 break
             time.sleep(5)
             f = g.files.get(name=f.name)
-        resp = g.models.generate_content(model=model, contents=[GEMINI_PROMPT, f])
+        resp = with_retries_sync(lambda m: g.models.generate_content(model=m, contents=[GEMINI_PROMPT, f]),
+                                 [model] + [x for x in (fallbacks or []) if x != model], "Gemini")
         return (resp.text or "").strip() + "\n"
     finally:
         try:

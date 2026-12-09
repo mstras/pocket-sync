@@ -111,6 +111,7 @@ def start_job(uid: int, kind: str, fn, *args) -> dict:
     JOBS[jid] = job
 
     async def run():
+        ai.PROGRESS.set(lambda msg: job.__setitem__("progress", msg))
         try:
             job["result"] = await fn(job, *args)
             job["status"] = "done"
@@ -852,9 +853,11 @@ async def api_admin_ai_save(request: Request):
     require_admin(request)
     body = await json_body(request)
     cur = json.loads(setting("ai") or "{}")
-    for k in ("provider", "gemini_model", "ollama_url", "ollama_model"):
+    for k in ("provider", "gemini_model", "ollama_url", "ollama_model", "gemini_fallback_models"):
         if k in body:
             cur[k] = str(body[k] or "").strip()
+    if "fallback_to_ollama" in body:
+        cur["fallback_to_ollama"] = bool(body["fallback_to_ollama"])
     if isinstance(body.get("features"), dict):
         cur["features"] = {f: p for f, p in body["features"].items() if f in ai.FEATURES and p in ("gemini", "ollama")}
     set_setting("ai", json.dumps(cur))
