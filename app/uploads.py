@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .main import (GEMINI_API_KEY, INDEX, current_user, db, entry_or_404, get_user, index_folder, log, put_state,
                    rec_root, require_user, spawn, user_dir)
@@ -243,6 +243,11 @@ async def drain(request: Request):
         pass
 
 
+def _error(status: int, msg: str):
+    # "message" is what the iPhone Shortcut shows in its notification; "detail" is what the web app reads.
+    return JSONResponse({"ok": False, "detail": msg, "message": f"Not uploaded: {msg}"}, status_code=status)
+
+
 @router.post("/api/upload")
 async def api_upload(request: Request):
     try:
@@ -250,8 +255,17 @@ async def api_upload(request: Request):
     except HTTPException as ex:
         log.info("upload refused from %s: %s", request.client.host if request.client else "?", ex.detail)
         await drain(request)
-        raise
-    return await save_upload(u, await request.form(), request)
+        return _error(ex.status_code, str(ex.detail))
+    try:
+        return await save_upload(u, await request.form(), request)
+    except HTTPException as ex:
+        return _error(ex.status_code, str(ex.detail))
+
+
+@router.get("/api/upload")
+async def api_upload_get():
+    return _error(405, "the Shortcut's Get Contents of URL must use Method POST, Request Body Form, "
+                       "and a File field named 'file' set to Shortcut Input.")
 
 
 @router.post("/share-target")
@@ -281,7 +295,8 @@ background:#f4f1ea;color:#1f1b16"><div style="max-width:340px;padding:24px"><h2 
 async def save_upload(u: dict, form, request: Request) -> dict:
     f = form.get("file") or next((v for v in form.values() if hasattr(v, "filename")), None)
     if not isinstance(f, UploadFile) and not hasattr(f, "filename"):
-        raise HTTPException(400, "Send the audio as a multipart form field called 'file'.")
+        raise HTTPException(400, "no recording was sent. In the Shortcut, set Request Body to Form and add a "
+                                 "File field named 'file' set to Shortcut Input, and run it from the Share menu.")
     name = f.filename or "recording"
     ext = Path(name).suffix.lower()
     if ext not in MIME:

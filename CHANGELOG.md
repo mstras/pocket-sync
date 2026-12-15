@@ -11,6 +11,7 @@
 - `GET /api/version`.
 - **Set up on this iPhone.** Settings → Share from your phone has a one-tap button: it makes your personal Shortcut URL, copies it and opens the ready-made Shortcut, so setup is paste and **Add Shortcut**. Building the Shortcut by hand is still there under “Build the Shortcut yourself instead”.
 - Settings pages can be linked directly, for example `/#settings/phone`.
+- **Clear errors in the iPhone notification.** When an upload fails (Shortcut set to GET, no file attached, wrong token, wrong file type), the Shortcut's notification now says why instead of being empty.
 
 ### Fixed
 - Release image builds now also run for tags written `V1.2.3` (capital V).
