@@ -897,8 +897,10 @@ async def _post_sync(uid: int, rec_id: str):
     s = user_settings(uid)
     if not s["automations_since"]:
         save_user_settings(uid, {"automations_since": now_iso()})
-        return
-    if (e.get("recording_at") or "") < s["automations_since"][:19]:
+        if e.get("source") != "upload":
+            return
+    # Uploads were sent on purpose just now, so they always get automations, however old the audio is.
+    if e.get("source") != "upload" and (e.get("recording_at") or "") < s["automations_since"][:19]:
         return
     _, folder, rec, segs = load(u, rec_id)
     if not segs:
@@ -909,7 +911,7 @@ async def _post_sync(uid: int, rec_id: str):
             await run_speakers(uid, rec_id)
         except Exception as ex:
             log.warning("[%s] auto speaker names failed for %s: %s", u["username"], rec_id, ex)
-    if s["auto_gemini"] and GEMINI_API_KEY and not is_processed(uid, rec_id, "gemini"):
+    if s["auto_gemini"] and GEMINI_API_KEY and e.get("source") != "upload" and not is_processed(uid, rec_id, "gemini"):
         audio = find_audio(folder)
         if audio:
             mark_processed(uid, rec_id, "gemini")

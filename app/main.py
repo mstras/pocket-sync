@@ -424,6 +424,10 @@ def index_folder(uid: int, folder: Path):
         "has_gemini": (folder / "transcript.gemini.md").exists(),
         "has_summary": bool(summary.strip()) or bool(extra.strip()),
         "has_infographic": (folder / "infographic.json").exists(),
+        "source": rec.get("source") or "pocket",
+        "transcription": (rec.get("transcription") or {}).get("status") if rec.get("source") == "upload" else None,
+        "transcription_error": (rec.get("transcription") or {}).get("error") if rec.get("source") == "upload" else None,
+        "_sha256": rec.get("sha256"),
         "preview": next((l.strip() for l in summary.splitlines()[1:] if l.strip() and not l.startswith("#")),
                         segs[0]["text"] if segs else ""),
         "_search": " ".join([rec.get("title") or "", summary, extra, " ".join(speakers),
@@ -524,6 +528,8 @@ async def lifespan(_: FastAPI):
     init_trash_tables()
     bootstrap()
     build_index()
+    from .uploads import resume_pending
+    resume_pending()
     client = httpx.AsyncClient(timeout=60)
     task = asyncio.create_task(poller())
     sched = asyncio.create_task(scheduler())
@@ -807,7 +813,8 @@ async def api_audio(request: Request, rec_id: str):
 @app.post("/api/recordings/{rec_id}/sync")
 async def api_resync(request: Request, rec_id: str):
     u = require_user(request)
-    entry_or_404(u, rec_id)
+    if entry_or_404(u, rec_id).get("source") == "upload":
+        raise HTTPException(400, "Uploaded recordings aren't in Pocket, so there's nothing to re-sync.")
     try:
         await sync_recording(u, rec_id, force=True)
     except PocketAuthError as e:
@@ -861,12 +868,14 @@ async def admin_sync_all(request: Request, full: bool = False):
 # ---------------------------------------------------------------- feature routers
 from . import connector as _connector, delivery as _delivery, features as _features, integrations as _integrations  # noqa: E402
 from . import trash as _trash  # noqa: E402
+from . import uploads as _uploads  # noqa: E402
 
 app.include_router(_features.router)
 app.include_router(_delivery.router)
 app.include_router(_integrations.router)
 app.include_router(_connector.router)
 app.include_router(_trash.router)
+app.include_router(_uploads.router)
 app.add_middleware(_connector.MCPGate)  # /mcp → read-only MCP server for Claude
 
 
@@ -880,6 +889,13 @@ async def static_file(name: str):
 # ---------------------------------------------------------------- icons (keep last: catch-all path)
 ICON_FILES = {"icon.svg", "favicon-32.png", "icon-192.png", "icon-512.png",
               "icon-maskable-512.png", "apple-touch-icon.png"}
+
+
+@app.get("/sw.js")
+async def service_worker():
+    # Minimal service worker so Android installs Pocket Library as an app (needed for the share sheet).
+    return FileResponse(STATIC_DIR / "sw.js", media_type="text/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
 
 @app.get("/favicon.ico")

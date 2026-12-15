@@ -388,12 +388,93 @@ PF.highlightsView = async (day) => {
     catch (err) { $("#hlBody").innerHTML = `<div class="err-line">${esc(err.message)}</div>`; } });
 };
 
+/* ---------------- uploads */
+const UPLOAD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4m0 0-4 4m4-4 4 4M5 20h14"/></svg>';
+PF.upload = async (files) => {
+  let last = null;
+  for (const f of files) {
+    toast(`Uploading “${f.name}”…`);
+    const fd = new FormData(); fd.append("file", f, f.name);
+    try {
+      const r = await fetch("/api/upload", { method: "POST", body: fd, headers: { "X-Pocket-Upload": "1" } });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.detail || `Upload failed (${r.status})`);
+      toast(j.duplicate ? j.message : `Uploaded “${j.title}”. Transcribing now.`); last = j.id;
+    } catch (err) { toast(err.message); }
+  }
+  await loadList();
+  if (last) { PF.view = "library"; openRec(last, true); }
+};
+PF.transcriptionBanner = d => {
+  if (d.source !== "upload" || d.transcription === "done" || (d.segments.length && d.transcription !== "running")) return "";
+  if (d.transcription === "failed") return `<div class="tstat fail"><div><b>Not transcribed yet</b><span>${esc(d.transcription_error || "Gemini couldn't transcribe this recording.")}</span></div>
+      <button class="btn" id="tRetry">Try again</button></div>`;
+  return `<div class="tstat"><span class="spinner"></span><div><b>Transcribing with Gemini…</b><span>Usually a minute or two. Summaries and your automations run as soon as it's done.</span></div></div>`;
+};
+PF.wireTranscription = d => {
+  clearTimeout(PF._tpoll);
+  const retry = $("#tRetry");
+  if (retry) retry.onclick = async () => { retry.disabled = true;
+    try { await api(`/api/recordings/${enc(d.id)}/transcribe`, { method: "POST" }); await openRec(d.id, false, true); loadList(); }
+    catch (err) { toast(err.message); retry.disabled = false; } };
+  if (d.source === "upload" && (d.transcription === "pending" || d.transcription === "running"))
+    PF._tpoll = setTimeout(async function poll() {
+      if (state.cur?.id !== d.id) return;
+      let now; try { now = await api(`/api/recordings/${enc(d.id)}`); } catch { return; }
+      if (state.cur?.id !== d.id) return;
+      if (now.transcription === d.transcription) { PF._tpoll = setTimeout(poll, 4000); return; }  // keep playback going
+      await openRec(d.id, false, true); loadList();
+      if (now.transcription === "done") toast("Transcript ready");
+    }, 4000);
+};
+(() => {
+  const btn = document.getElementById("uploadBtn"), inp = document.getElementById("uploadFile");
+  if (btn && inp) { btn.onclick = () => inp.click(); inp.onchange = () => { if (inp.files.length) PF.upload([...inp.files]); inp.value = ""; }; }
+  // drag and drop audio anywhere on the page (desktop)
+  addEventListener("dragover", e => { if ([...(e.dataTransfer?.items || [])].some(i => i.kind === "file")) e.preventDefault(); });
+  addEventListener("drop", e => { const fs = [...(e.dataTransfer?.files || [])].filter(f => /^(audio|video)\//.test(f.type) || /\.(m4a|mp3|wav|ogg|opus|flac|aac|webm|amr|3gp)$/i.test(f.name));
+    if (fs.length) { e.preventDefault(); PF.upload(fs); } });
+})();
+
+PF.renderShare = async (fresh) => {
+  const box = $("#shareBody"); if (!box) return;
+  const T = await api("/api/tokens"), mine = T.tokens.filter(t => t.scope === "upload");
+  const https = /^https:/.test(T.upload_url);
+  box.innerHTML = `
+    ${https ? "" : `<p class="help" style="color:var(--accent)">Phones need a secure <b>https</b> address for this. Open Pocket Library through your reverse proxy (an admin can set the public URL in Settings → Email server).</p>`}
+    <h5 class="sub">Android</h5>
+    <ol class="steps">
+      <li>Open Pocket Library in <b>Chrome</b> on your phone and sign in.</li>
+      <li>Tap <b>⋮ → Add to Home screen → Install</b>.</li>
+      <li>In your recorder, Files or WhatsApp, tap <b>Share</b> on an audio file and choose <b>Pocket Library</b>. It opens on the new recording while it's transcribed.</li></ol>
+    <h5 class="sub">iPhone</h5>
+    ${fresh ? `<div class="newsum"><b style="font-size:14px">Your upload token. Copy it now; it won't be shown again.</b>
+      <div class="copy" style="margin-top:8px"><code>${esc(fresh)}</code><button data-copy="${esc(fresh)}">Copy</button></div></div>` : ""}
+    <div class="field"><span>Upload URL</span><div class="copy"><code>${esc(T.upload_url)}</code><button data-copy="${esc(T.upload_url)}">Copy</button></div></div>
+    <ol class="steps">
+      <li>Create an upload token below and copy it.</li>
+      <li>In the <b>Shortcuts</b> app, tap <b>+</b>, name it <b>Send to Pocket Library</b>, then tap the <b>ⓘ</b> button and turn on <b>Show in Share Sheet</b>. Set it to receive <b>Media</b> and <b>Files</b>.</li>
+      <li>Add the action <b>Get Contents of URL</b>. Paste the upload URL, set <b>Method</b> to <b>POST</b>, add a header <code>Authorization</code> = <code>Bearer</code>, a space, and your token. Set <b>Request Body</b> to <b>Form</b>, add a <b>File</b> field named <code>file</code> and choose <b>Shortcut Input</b>.</li>
+      <li>Optional: add <b>Get Dictionary Value</b> for <code>message</code>, then <b>Show Notification</b> with it.</li>
+      <li>In Voice Memos, Files or WhatsApp, tap <b>Share</b> on a recording and choose <b>Send to Pocket Library</b>.</li></ol>
+    <p class="help">Upload tokens can only add recordings: they can't read your library. You can also upload from this page with the ${UPLOAD_ICON.replace("<svg", '<svg style="width:14px;height:14px;vertical-align:-2px"')} button, or drag audio files onto it.</p>
+    <ul class="users">${mine.map(t => `<li><span class="av">${UPLOAD_ICON}</span><span class="nm"><b>${esc(t.name)} <span class="badge">…${esc(t.hint)}</span></b>
+      <small>Created ${esc(ago(t.created_at))} · ${t.last_used ? "last used " + esc(ago(t.last_used)) : "never used"}</small></span>
+      <span class="acts"><button class="btn danger" data-revoke="${t.id}">Revoke</button></span></li>`).join("")}</ul>
+    <div class="inline"><input id="upName" placeholder="Token name, e.g. iPhone" value="iPhone"><button class="btn ghost" id="upMake">Create upload token</button></div>`;
+  box.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); } catch { toast("Select it and copy"); } });
+  $("#upMake").onclick = async () => { const r = await api("/api/tokens", jsonOpts("POST", { name: $("#upName").value, scope: "upload" })); PF.renderShare(r.token); };
+  box.querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; }
+    await api(`/api/tokens/${b.dataset.revoke}`, { method: "DELETE" }); toast("Token revoked"); PF.renderShare(); });
+};
+
 /* ---------------- Trash */
 PF.trashView = async () => {
   const T = await api("/api/trash");
   const row = (r, forever) => `<li data-id="${esc(r.rec_id)}"><span class="nm"><b>${esc(r.title)}</b>
       <small>${esc((r.recording_at || "").slice(0, 10))} · ${esc(dur(r.duration))} · deleted ${esc(ago(r.deleted_at))}${forever ? "" : ` · removed for good in ${r.days_left} day${r.days_left === 1 ? "" : "s"}`}</small></span>
-      <span class="acts">${forever ? `<button class="btn ghost" data-a="resync">Sync again from Pocket</button>`
+      <span class="acts">${forever ? (r.rec_id.startsWith("upl_") ? "" : `<button class="btn ghost" data-a="resync">Sync again from Pocket</button>`)
         : `<button class="btn ghost" data-a="restore">Restore</button><button class="btn danger" data-a="purge">Delete forever</button>`}</span></li>`;
   $("#main").innerHTML = `<div class="view"><div class="vhead">${backBtn}<h2>Trash</h2>
       ${T.trash.length ? `<button class="btn danger" id="emptyTrash">Empty Trash</button>` : ""}
@@ -480,6 +561,9 @@ PF.renderSettings = async (me) => {
   <section class="sec" id="claudeSec"><h4>Claude connector</h4>
     <p class="help">Let Claude search your recordings: ask “what did Dana say about EPD last week?” in any Claude chat. Claude gets <b>read-only</b> access to <b>your</b> library only, with the token you create here.</p>
     <div id="claudeBody">${working("Loading…")}</div></section>
+  <section class="sec" id="shareSec"><h4>Share from your phone</h4>
+    <p class="help">Send audio from any app on your phone (voice memos, WhatsApp voice notes, other recorders) to Pocket Library. It's transcribed with Gemini automatically and then treated like any other recording. Uploads stay on this server; they aren't added to your Pocket account.</p>
+    <div id="shareBody">${working("Loading…")}</div></section>
   <section class="sec"><h4>My summary templates</h4>
     <p class="help">${T.filter(t => t.builtin).length} built-in templates, plus your own. Describe the sections you want; the AI only uses what's in the recording.</p>
     <div id="tplList">${T.filter(t => !t.builtin).map(t => `<div class="tpl" data-id="${t.id}"><b>${esc(t.name)}</b><small>${esc(t.category)}</small><button class="mini" data-a="edit">Edit</button><button class="mini" data-a="del">Delete</button></div>`).join("") || `<p class="help" style="color:var(--ink-3)">None yet.</p>`}</div>
@@ -501,6 +585,7 @@ PF.renderSettings = async (me) => {
     else { if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; } await api(`/api/templates/${id}`, { method: "DELETE" }); PF.renderSettings(me); } };
   wireIntegs();
   PF.renderConnector();
+  PF.renderShare();
   if (me.is_admin) PF.renderAdmin();
 };
 PF.renderConnector = async (fresh) => {
@@ -518,7 +603,7 @@ PF.renderConnector = async (fresh) => {
       <li>Name it <b>Pocket Library</b> and paste the connector URL above.</li>
       <li>For sign-in choose none, and under <b>Request headers</b> add <code>Authorization</code> with the value <code>Bearer</code>, a space, and your token.</li>
       <li>Turn the connector on in a chat and ask about your recordings.</li></ol>
-    <ul class="users">${T.tokens.map(t => `<li data-tid="${t.id}"><span class="av">${I.spark}</span><span class="nm"><b>${esc(t.name)} <span class="badge">…${esc(t.hint)}</span></b>
+    <ul class="users">${T.tokens.filter(t => t.scope !== "upload").map(t => `<li data-tid="${t.id}"><span class="av">${I.spark}</span><span class="nm"><b>${esc(t.name)} <span class="badge">…${esc(t.hint)}</span></b>
       <small>Created ${esc(ago(t.created_at))} · ${t.last_used ? "last used " + esc(ago(t.last_used)) : "never used"}</small></span>
       <span class="acts"><button class="btn danger" data-revoke="${t.id}">Revoke</button></span></li>`).join("")}</ul>
     <div class="inline"><input id="tokName" placeholder="Token name, e.g. Claude" value="Claude"><button class="btn ghost" id="tokMake">Create token</button></div>`;

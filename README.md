@@ -8,6 +8,10 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 
 ![Desktop — summary](docs/mockups/desktop-summary-light.png)
 
+## What's new in 1.5.0
+
+- **Send recordings from your phone.** Share any audio file (Voice Memos, WhatsApp voice notes, other recorders) to Pocket Library from the iPhone or Android share sheet, or upload it on the web. It's transcribed with Gemini automatically and then works like any other recording. See [Send recordings from your phone](#send-recordings-from-your-phone).
+
 ## What's new in 1.4.0
 
 - **Delete recordings** from the library, one at a time or several at once, with **Undo**. Deleted recordings go to **Trash** for 30 days, where you can restore them or delete them for good. See [Deleting recordings](#deleting-recordings).
@@ -42,6 +46,7 @@ Full details are in the [changelog](CHANGELOG.md).
 | Summaries emailed to you | Through your own SMTP server, for each new recording. |
 | Daily Highlights | A daily digest at the hour you choose, in the app and by email. |
 | Exports: PDF, DOCX, Markdown, bulk export, no branding | PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON and audio. Bulk **ZIP** export of any selection. No branding. |
+| Import audio from other apps | **Share sheet** on iPhone and Android, upload button and drag-and-drop on the web. Transcribed automatically with Gemini. |
 | Use your recordings in Claude | **Claude connector** (MCP): Claude can search, read and cite your recordings from any chat. |
 | Task and notes apps | **Todoist, Google Tasks, Linear, Asana, ClickUp, Notion** and **Google Keep** (Workspace accounts only). Send action items by hand, or automatically for every new recording. |
 
@@ -93,6 +98,10 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 |---|---|
 | <img src="docs/mockups/desktop-claude-connector-light.png" alt="Claude connector settings"> | <img src="docs/mockups/desktop-trash-light.png" alt="Trash"> |
 
+| Uploaded recording, transcribing | Share from your phone (settings) |
+|---|---|
+| <img src="docs/mockups/desktop-upload-light.png" alt="Uploaded recording being transcribed"> | <img src="docs/mockups/desktop-share-settings-light.png" alt="Share from your phone settings"> |
+
 ### Phone
 
 | Library — light | Library — dark | Connect your Pocket |
@@ -110,6 +119,10 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 | Settings — light | Settings — dark | Claude connector | Trash |
 | --- | --- | --- | --- |
 | <img src="docs/mockups/phone-settings-light.png" alt="Settings — light" width="180"> | <img src="docs/mockups/phone-settings-dark.png" alt="Settings — dark" width="180"> | <img src="docs/mockups/phone-claude-connector-light.png" alt="Claude connector" width="180"> | <img src="docs/mockups/phone-trash-light.png" alt="Trash" width="180"> |
+
+| Uploaded recording | Share from your phone |
+| --- | --- |
+| <img src="docs/mockups/phone-upload-light.png" alt="Uploaded recording" width="240"> | <img src="docs/mockups/phone-share-settings-light.png" alt="Share from your phone" width="240"> |
 
 ## Users
 
@@ -129,6 +142,32 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 - **Highlights** (top nav): your Daily Highlights by day. **Write highlights** makes today's or yesterday's on demand.
 - **Export:** PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON or the original audio, with or without the transcript.
 - **Send:** one task per action item (Todoist, Google Tasks, Linear, Asana, ClickUp), or one page per recording with the summary and a checklist (Notion, Google Keep).
+
+### Send recordings from your phone
+
+Any audio file can be added to your library, not just Pocket recordings: voice memos, WhatsApp voice notes, calls from another recorder. Uploads are transcribed with **Gemini** automatically (two or more speakers are told apart), then get everything else: summaries, Ask, speaker names, action items, exports, your automations and the Claude connector. They're tagged **Uploaded** and stay on your server; they aren't added to your Pocket account.
+
+Your phone needs to reach Pocket Library over **https** (through your reverse proxy).
+
+**Android** (Chrome): open Pocket Library and sign in, then **⋮ → Add to Home screen → Install**. **Pocket Library** now appears when you tap **Share** on an audio file.
+
+**iPhone:** iOS doesn't let web apps appear in the share sheet, so you make a two-minute Shortcut. Settings → **Share from your phone** has the steps, the upload URL and a button to create an **upload token**:
+
+1. In **Shortcuts**, tap **+** and name it **Send to Pocket Library**. Under **ⓘ**, turn on **Show in Share Sheet** and accept **Media** and **Files**.
+2. Add **Get Contents of URL** with your upload URL (`https://pocket.example.com/api/upload`), **Method** POST, header `Authorization: Bearer psk_…`, **Request Body** Form, and a **File** field named `file` set to **Shortcut Input**.
+3. Optional: **Get Dictionary Value** `message` → **Show Notification**.
+
+Upload tokens can only add recordings; they can't read anything. Connector tokens for Claude can't upload.
+
+**On the web:** the upload button next to sync, or drag audio files onto the page.
+
+**How transcription works**
+- Only recordings **without a transcript** are transcribed. Pocket recordings already have Pocket's transcript and are never sent; the separate "Gemini transcript" option for them is unchanged.
+- If Gemini is busy, it retries and uses your fallback models. If it still fails, the recording shows **Not transcribed yet** with **Try again**.
+- Uploads waiting to be transcribed when the server restarts are picked up again.
+- Sharing the same file twice keeps the first copy.
+- Generic file names like "New Recording 14" or "AUD-20261214-WA0003" get a title written by AI from the transcript; meaningful names are kept.
+- Supported: m4a, mp3, wav, ogg, opus, flac, aac, webm, aiff. Maximum size is 500 MB (`UPLOAD_MAX_MB`).
 
 ### Deleting recordings
 
@@ -211,7 +250,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.4.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 
@@ -258,6 +297,7 @@ Everything the app does goes through a JSON API that you can call yourself with 
 | Area | Endpoints |
 |---|---|
 | Recordings | `GET /api/recordings` (`q`, `tag`, `speaker`, `date_from`, `date_to`), `GET /api/recordings/{id}`, `GET …/audio`, `POST …/sync`, `POST …/gemini`, `DELETE /api/recordings/{id}`, `POST /api/recordings/delete` (`ids`) |
+| Uploads | `POST /api/upload` (multipart `file`, optional `title`, `recorded_at`; session with `X-Pocket-Upload: 1`, or `Authorization: Bearer psk_…` upload token), `POST /share-target` (Android), `POST …/transcribe` |
 | Trash | `GET /api/trash`, `POST /api/trash/{id}/restore`, `DELETE /api/trash/{id}`, `DELETE /api/trash` (empty), `POST /api/trash/{id}/resync` |
 | Summaries | `GET /api/templates`, `POST/PUT/DELETE /api/templates[/{id}]`, `GET/POST …/summaries`, `DELETE …/summaries/{template}` |
 | Speakers & actions | `GET/PUT …/speakers`, `POST …/speakers/auto`, `GET …/actions`, `POST …/actions/extract` |

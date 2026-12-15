@@ -34,17 +34,21 @@ def init_connector_tables():
     with db() as c:
         c.execute("""CREATE TABLE IF NOT EXISTS api_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER,
             name TEXT, token_hash TEXT UNIQUE, hint TEXT, created_at TEXT, last_used TEXT)""")
+        cols = [r[1] for r in c.execute("PRAGMA table_info(api_tokens)")]
+        if "scope" not in cols:  # v1.5: "connector" (read-only MCP) or "upload" (share sheet)
+            c.execute("ALTER TABLE api_tokens ADD COLUMN scope TEXT DEFAULT 'connector'")
 
 
 def _hash(tok: str) -> str:
     return hashlib.sha256(tok.encode()).hexdigest()
 
 
-def token_user(token: str | None) -> dict | None:
+def token_user(token: str | None, scope: str = "connector") -> dict | None:
     if not token or not token.startswith("psk_"):
         return None
     with db() as c:
-        row = c.execute("SELECT id, user_id FROM api_tokens WHERE token_hash=?", (_hash(token),)).fetchone()
+        row = c.execute("SELECT id, user_id FROM api_tokens WHERE token_hash=? AND COALESCE(scope,'connector')=?",
+                        (_hash(token), scope)).fetchone()
         if not row:
             return None
         c.execute("UPDATE api_tokens SET last_used=? WHERE id=?", (datetime.now(timezone.utc).isoformat(), row["id"]))
@@ -73,21 +77,27 @@ def mcp_url(request: Request) -> str:
 async def api_tokens(request: Request):
     u = require_user(request)
     with db() as c:
-        rows = c.execute("SELECT id, name, hint, created_at, last_used FROM api_tokens WHERE user_id=? ORDER BY id DESC",
+        rows = c.execute("SELECT id, name, hint, created_at, last_used, COALESCE(scope,'connector') AS scope "
+                         "FROM api_tokens WHERE user_id=? ORDER BY id DESC",
                          (u["id"],)).fetchall()
-    return {"tokens": [dict(r) for r in rows], "mcp_url": mcp_url(request)}
+    root = mcp_url(request)[:-4]
+    return {"tokens": [dict(r) for r in rows], "mcp_url": mcp_url(request), "upload_url": f"{root}/api/upload"}
 
 
 @router.post("/api/tokens")
 async def api_token_create(request: Request):
     u = require_user(request)
-    name = ((await json_body(request)).get("name") or "Claude").strip()[:60] or "Claude"
+    body = await json_body(request)
+    scope = "upload" if body.get("scope") == "upload" else "connector"
+    default = "iPhone" if scope == "upload" else "Claude"
+    name = (body.get("name") or default).strip()[:60] or default
     tok = "psk_" + secrets.token_urlsafe(32)
     with db() as c:
-        c.execute("INSERT INTO api_tokens (user_id, name, token_hash, hint, created_at) VALUES (?,?,?,?,?)",
-                  (u["id"], name, _hash(tok), tok[-4:], datetime.now(timezone.utc).isoformat()))
-    log.info("[%s] created access token %r", u["username"], name)
-    return {"token": tok, "name": name, "mcp_url": mcp_url(request)}
+        c.execute("INSERT INTO api_tokens (user_id, name, token_hash, hint, created_at, scope) VALUES (?,?,?,?,?,?)",
+                  (u["id"], name, _hash(tok), tok[-4:], datetime.now(timezone.utc).isoformat(), scope))
+    log.info("[%s] created %s token %r", u["username"], scope, name)
+    return {"token": tok, "name": name, "scope": scope, "mcp_url": mcp_url(request),
+            "upload_url": mcp_url(request)[:-4] + "/api/upload"}
 
 
 @router.delete("/api/tokens/{tid}")

@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.5.0 — 2026-12-14
+
+### Added
+- **Send recordings from your phone.** Share audio from any app to Pocket Library:
+  - **Android:** install Pocket Library from Chrome (Add to Home screen) and it appears in the share sheet.
+  - **iPhone:** a Shortcut that appears in the share sheet, with steps and an upload token in Settings → Share from your phone.
+  - **Web:** an upload button next to sync, and drag-and-drop.
+- **Automatic transcription of uploads with Gemini**, with speakers told apart and timestamps. Only recordings without a transcript are transcribed; Pocket recordings are never sent.
+- Uploads get everything else too: summaries, Ask, speaker names, action items, infographics, exports, your automations and the Claude connector. They're tagged **Uploaded** and stay on your server.
+- A **Transcribing…** banner while Gemini works, and **Try again** if it fails. Pending uploads resume after a restart.
+- Generic file names ("New Recording 14", WhatsApp voice notes) get an AI-written title from the transcript.
+- The same file shared twice is kept once.
+- **Upload tokens**: can only add recordings. Claude connector tokens can't upload, and upload tokens can't read the library.
+- API: `POST /api/upload`, `POST /share-target`, `POST /api/recordings/{id}/transcribe`. New `.env` setting: `UPLOAD_MAX_MB` (default 500).
+
+### Changed
+- Re-sync from Pocket and the Gemini transcript button are hidden for uploads.
+- Refreshing a recording no longer restarts audio that's playing.
+
 ## v1.4.0 — 2026-12-09
 
 ### Added

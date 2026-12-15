@@ -203,6 +203,9 @@ mark{background:var(--hl);color:inherit;border-radius:2px;padding:0 1px}
     <div class="brand">
       <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1d1b16"/><circle cx="32" cy="32" r="19" fill="none" stroke="#4a4639" stroke-width="4"/><path d="M32 13a19 19 0 0 1 19 19" fill="none" stroke="#f4f1ea" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="9" fill="#d2461f"/></svg><h1>Pocket Library</h1>
       <span class="count" id="count"></span>
+      <button class="iconbtn" id="uploadBtn" title="Upload a recording" aria-label="Upload a recording">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4m0 0-4 4m4-4 4 4M5 20h14"/></svg>
+      </button><input type="file" id="uploadFile" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.ogg,.opus,.flac,.aac,.webm,.amr,.3gp" multiple hidden>
       <button class="iconbtn" id="syncAll" title="Check Pocket for new recordings" aria-label="Sync">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg>
       </button>
@@ -296,7 +299,8 @@ function renderList(){
       <div class="p">${highlight(r.preview, state.q)}</div>
       <div class="meta"><span class="badge">${esc(dur(r.duration))}</span>
         ${r.tags.map(x=>`<span class="tag"><span class="sw" style="background:${esc(x.color||"#999")}"></span>${esc(x.name)}</span>`).join("")}
-        ${r.has_gemini? '<span class="badge">GEMINI</span>':''}${r.has_audio? '' : '<span class="badge">NO AUDIO</span>'}</div>
+        ${r.has_gemini? '<span class="badge">GEMINI</span>':''}${r.has_audio? '' : '<span class="badge">NO AUDIO</span>'}
+        ${r.transcription==="pending"||r.transcription==="running"? '<span class="badge live">TRANSCRIBING</span>' : r.transcription==="failed"? '<span class="badge warn">NOT TRANSCRIBED</span>' : ''}</div>
     </button>`;
   }
   if (state.trash) html += `<button class="trashlink" id="trashLink">${PF.icons.trash}Trash · ${state.trash}</button>`;
@@ -320,7 +324,8 @@ async function openRec(id, push, keepTab){
   const same = state.cur?.id === id;
   state.cur = d; if (!(keepTab && same)) state.tab = d.has_summary || d.segments.length ? "summary" : "transcript";
   if (push) history.pushState({id}, "", "#"+id);
-  audio.src = d.has_audio ? `/api/recordings/${encodeURIComponent(id)}/audio` : "";
+  const src = d.has_audio ? `/api/recordings/${encodeURIComponent(id)}/audio` : "";
+  if ((audio.getAttribute("src") || "") !== src) audio.src = src;  // don't restart playback on a refresh
   renderDetail(); renderList(); $("#app").classList.add("detail");
 }
 function renderDetail(){
@@ -335,8 +340,8 @@ function renderDetail(){
         <h2>${esc(d.title)}</h2>
         <div class="meta">${d.tags.map(x=>`<span class="tag"><span class="sw" style="background:${esc(x.color||"#999")}"></span>${esc(x.name)}</span>`).join("")}
           <div class="actions">
-            ${state.gemini && d.has_audio ? `<button class="iconbtn" id="gem" title="Transcribe with Gemini"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg><span class="lbl">${d.gemini_md?"Re-run Gemini":"Gemini transcript"}</span></button>`:""}
-            <button class="iconbtn" id="resync" title="Re-sync from Pocket"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg><span class="lbl">Re-sync</span></button>
+            ${state.gemini && d.has_audio && d.source!=="upload" ? `<button class="iconbtn" id="gem" title="Transcribe with Gemini"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg><span class="lbl">${d.gemini_md?"Re-run Gemini":"Gemini transcript"}</span></button>`:""}
+            ${d.source==="upload" ? "" : `<button class="iconbtn" id="resync" title="Re-sync from Pocket"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg><span class="lbl">Re-sync</span></button>`}
             ${d.has_audio? `<a class="iconbtn" href="/api/recordings/${encodeURIComponent(d.id)}/audio" download title="Download audio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg></a>`:""}
           </div></div>
       </header>
@@ -346,6 +351,7 @@ function renderDetail(){
         <div class="bar" id="bar"><canvas id="wave"></canvas></div>
         <button class="rate" id="rate">1×</button>
         <span class="time" id="time">0:00 / ${fmt(d.duration)}</span></div></div>` : ""}
+      ${PF.transcriptionBanner(d)}
       <div class="tabs" role="tablist">
         <button class="tab" role="tab" data-t="summary" aria-selected="${state.tab==="summary"}">Summary</button>
         <button class="tab" role="tab" data-t="transcript" aria-selected="${state.tab==="transcript"}">Transcript</button>
@@ -357,7 +363,7 @@ function renderDetail(){
     </div>`;
   renderTab(colors);
   $("#back").onclick = () => history.back();
-  $("#resync").onclick = async e => { const s=e.currentTarget.querySelector("svg"); s.classList.add("spin");
+  if ($("#resync")) $("#resync").onclick = async e => { const s=e.currentTarget.querySelector("svg"); s.classList.add("spin");
     try { await api(`/api/recordings/${encodeURIComponent(d.id)}/sync`,{method:"POST"}); toast("Re-synced from Pocket"); await openRec(d.id,false); loadList(); }
     catch(err){ toast(err.message) } finally { s.classList.remove("spin") } };
   const gem = $("#gem"); if (gem) gem.onclick = async () => { gem.disabled=true; gem.querySelector("svg").classList.add("spin"); toast("Sending audio to Gemini — this can take a minute");
@@ -366,6 +372,7 @@ function renderDetail(){
   document.querySelectorAll(".tab").forEach(t => t.onclick = () => { state.tab=t.dataset.t; document.querySelectorAll(".tab").forEach(x=>x.setAttribute("aria-selected", x===t)); renderTab(colors); });
   if (d.has_audio) wirePlayer();
   PF.decorateDetail(d);
+  PF.wireTranscription(d);
 }
 function md(src){
   if (!src) return "";
@@ -391,7 +398,7 @@ function renderTab(colors){
   if (state.tab==="infographic") return PF.infographicTab(B, d);
   else if (state.tab==="gemini") B.innerHTML = `<div class="note">Second transcript made by Gemini from the audio saved on this server. Pocket's own transcript is in the Transcript tab.</div><div class="md">${md(d.gemini_md)}</div>`;
   else {
-    if (!d.segments.length) { B.innerHTML = `<div class="empty">Pocket hasn't produced a transcript for this recording yet.</div>`; return; }
+    if (!d.segments.length) { B.innerHTML = `<div class="empty">${d.source==="upload" ? "The transcript appears here when Gemini is done." : "Pocket hasn't produced a transcript for this recording yet."}</div>`; return; }
     let prev=null; B.innerHTML = d.segments.map((s,i)=>{ const cont = s.speaker===prev; prev=s.speaker;
       return `<div class="seg${cont?" cont":""}" data-i="${i}" data-s="${s.start}">
         <button class="ts" data-s="${s.start}">${fmt(s.start)}</button>
@@ -565,6 +572,7 @@ addEventListener("load", () => {
   loadList().then(()=>{ if (!route(true) && matchMedia("(min-width:821px)").matches && state.list[0]) openRec(state.list[0].id,false); });
   setInterval(()=>{ if (document.visibilityState==="visible" && !state.selecting) loadList() }, 60000);
 });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
 <script src="/static/features.js"></script>
 </body>

@@ -72,7 +72,10 @@ def purge(uid: int, rec_id: str):
             raise HTTPException(404, "not in trash")
         if row["trash_path"] and Path(row["trash_path"]).exists():
             shutil.rmtree(row["trash_path"], ignore_errors=True)
-        c.execute("UPDATE tombstones SET purged=1, trash_path='' WHERE user_id=? AND rec_id=?", (uid, rec_id))
+        if rec_id.startswith("upl_"):  # uploads can't be downloaded again, so nothing to remember
+            c.execute("DELETE FROM tombstones WHERE user_id=? AND rec_id=?", (uid, rec_id))
+        else:
+            c.execute("UPDATE tombstones SET purged=1, trash_path='' WHERE user_id=? AND rec_id=?", (uid, rec_id))
     forget_related(uid, rec_id)
 
 
@@ -91,6 +94,9 @@ def restore(u: dict, rec_id: str) -> dict:
         c.execute("DELETE FROM tombstones WHERE user_id=? AND rec_id=?", (u["id"], rec_id))
     put_state(u["id"], rec_id, rec.get("updated_at"), str(dest), find_audio(dest) is not None, False)
     index_folder(u["id"], dest)
+    if rec_id.startswith("upl_") and not ((rec.get("transcript") or {}).get("segments")):
+        from .uploads import transcribe  # it was deleted before its transcript was ready
+        spawn(transcribe(u["id"], rec_id))
     log.info("[%s] restored %s from trash", u["username"], rec_id)
     return {"id": rec_id, "title": rec.get("title")}
 
