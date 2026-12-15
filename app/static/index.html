@@ -131,7 +131,7 @@ mark{background:var(--hl);color:inherit;border-radius:2px;padding:0 1px}
 .connect .btn{margin-top:12px}
 .scrim{position:fixed;inset:0;background:rgba(20,16,8,.38);z-index:20;display:none;align-items:center;justify-content:center;padding:24px}
 .scrim.on{display:flex}
-.sheet{background:var(--panel);border-radius:16px;width:100%;max-width:640px;max-height:min(86vh,900px);display:flex;flex-direction:column;box-shadow:0 30px 80px -20px rgba(0,0,0,.45);overflow:hidden}
+.sheet{background:var(--panel);border-radius:16px;width:100%;max-width:920px;max-height:min(86vh,900px);display:flex;flex-direction:column;box-shadow:0 30px 80px -20px rgba(0,0,0,.45);overflow:hidden}
 .sheet-h{display:flex;align-items:center;gap:12px;padding:18px 22px;border-bottom:1px solid var(--line)}
 .sheet-h h3{margin:0;font:500 22px/1.2 var(--serif);flex:1}
 .sheet-b{overflow:auto;padding:6px 22px 26px}
@@ -288,7 +288,7 @@ $("#filters").addEventListener("click", e => {
 function renderList(){
   const L = $("#list");
   if (!state.list.length) {
-    if (!state.connected && !state.q) { L.innerHTML = `<div class="connect"><b>Connect your Pocket</b>Add your Pocket API key and your recordings will start copying to this server.<br><button class="btn" id="goConnect">Open settings</button></div>`; $("#goConnect").onclick = openSettings; return; }
+    if (!state.connected && !state.q) { L.innerHTML = `<div class="connect"><b>Connect your Pocket</b>Add your Pocket API key and your recordings will start copying to this server.<br><button class="btn" id="goConnect">Open settings</button></div>`; $("#goConnect").onclick = () => openSettings("account"); return; }
     L.innerHTML = `<div class="empty">${state.q||state.tag||state.speaker ? "Nothing matches." : "No recordings yet. New ones show up here a few minutes after they finish processing in Pocket."}</div>`; return; }
   let html="", last="";
   for (const r of state.list) {
@@ -460,7 +460,8 @@ addEventListener("keydown", e => { if (e.target.matches("input")) return;
 function route(initial){
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith("settings")) { if (h.includes("google-connected")) toast("Google Tasks connected"); if (h.includes("google-failed")) toast("Google sign-in didn't finish. Try again.");
-    history.replaceState({}, "", location.pathname); openSettings(); return false; }
+    const g = h.includes("google") ? "apps" : (h.split(/[:\/]/)[1] || undefined);
+    history.replaceState({}, "", location.pathname); openSettings(g); return false; }
   const [v, arg] = h.split("/");
   if (v==="ask" || v==="highlights" || v==="trash") { PF.show(v, false, arg); return true; }
   if (h) { PF.view="library"; openRec(h,false); return true; }
@@ -481,13 +482,14 @@ function closeSettings(){ $("#scrim").classList.remove("on"); }
 const jsonOpts = (method, body) => ({method, headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
 const ago = iso => { if (!iso) return ""; const m = Math.round((Date.now()-new Date(iso))/60000); return m<1? "just now" : m<60? m+" min ago" : m<1440? Math.round(m/60)+" h ago" : m<43200? Math.round(m/1440)+" d ago" : "on "+new Date(iso).toLocaleDateString([], {month:"short", day:"numeric", year:"numeric"}); };
 
-async function openSettings(){
+async function openSettings(group){
+  if (group !== undefined) PF.setGroup = group; else if (PF.phone()) PF.setGroup = null;  // phones open on the menu
   await loadMe(); $("#scrim").classList.add("on"); renderSettings();
 }
 async function renderSettings(){
   const m = ME, lp = m.last_poll;
   let html = `
-  <section class="sec">
+  <section class="sec" data-g="account">
     <h4>Pocket connection</h4>
     <div style="margin-top:10px" class="status ${m.pocket_connected?"ok":""}"><i></i>${m.pocket_connected ? `Connected · key ${esc(m.api_key_hint)}` : "Not connected"}</div>
     ${lp ? `<p class="help">Last check ${esc(ago(lp.at))}: ${lp.ok ? `${lp.checked} recording${lp.checked===1?"":"s"} checked.` : `failed — ${esc(lp.error)}`}</p>` : `<p class="help">Create an API key in the Pocket app under Settings → API keys, then paste it here. Your recordings copy to this server and only you can see them.</p>`}
@@ -498,7 +500,7 @@ async function renderSettings(){
     <div class="rowbtns"><button class="btn" id="savePocket">Save</button>${m.pocket_connected?`<button class="btn danger" id="discPocket">Disconnect</button>`:""}</div>
   </section>
   <div id="pfUser"></div>
-  <section class="sec">
+  <section class="sec" data-g="account">
     <h4>Password</h4>
     <label class="field"><span>Current password</span><input type="password" id="pwCur" autocomplete="current-password"></label>
     <label class="field"><span>New password (8+ characters)</span><input type="password" id="pwNew" autocomplete="new-password"></label>
@@ -506,7 +508,7 @@ async function renderSettings(){
     <div class="rowbtns"><button class="btn ghost" id="savePw">Change password</button></div>
   </section>`;
   if (m.is_admin) html += `<div id="pfAdmin"></div>
-  <section class="sec">
+  <section class="sec" data-g="users">
     <h4>Users</h4>
     <p class="help">Each person signs in with their own account, connects their own Pocket, and sees only their own recordings.</p>
     <ul class="users" id="userList"><li style="color:var(--ink-3)">Loading…</li></ul>
@@ -515,9 +517,11 @@ async function renderSettings(){
     <div class="err-line" id="uErr"></div>
     <div class="rowbtns"><button class="btn ghost" id="addUser">Add user</button></div>
   </section>`;
-  html += `<section class="sec"><form method="post" action="/logout"><span class="status" style="margin-right:12px">Signed in as ${esc(m.username)}${m.is_admin?" · admin":""}</span><button class="btn ghost" type="submit">Sign out</button></form><p class="help" style="margin:14px 0 0">pocket-sync v${esc(m.version)} · <a href="https://github.com/mstras/pocket-sync" style="color:inherit">GitHub</a></p></section>`;
-  $("#setBody").innerHTML = html;
+  html += `<section class="sec" data-g="account"><h4>Signed in</h4><form method="post" action="/logout" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px"><span class="status">${esc(m.username)}${m.is_admin?" · admin":""}</span><button class="btn ghost" type="submit">Sign out</button></form></section>
+  <section class="sec" data-g="about" id="aboutSec"><h4>Version</h4><div id="aboutBody"><p class="help">Checking for updates…</p></div></section>`;
+  $("#setBody").innerHTML = PF.settingsFrame(html);
 
+  PF.wireSettingsFrame();
   $("#copyHook").onclick = async () => { try { await navigator.clipboard.writeText(m.webhook_url); toast("Webhook URL copied"); } catch { toast("Select the URL and copy it"); } };
   $("#savePocket").onclick = async e => {
     const body = {}; const k=$("#fKey").value.trim(), s=$("#fSecret").value.trim();
@@ -568,7 +572,7 @@ async function renderUsers(){
 }
 
 addEventListener("load", () => {
-  PF.initNav(); loadMe();
+  PF.initNav(); loadMe().then(() => { if (ME?.is_admin) PF.checkVersion(false); });
   loadList().then(()=>{ if (!route(true) && matchMedia("(min-width:821px)").matches && state.list[0]) openRec(state.list[0].id,false); });
   setInterval(()=>{ if (document.visibilityState==="visible" && !state.selecting) loadList() }, 60000);
 });

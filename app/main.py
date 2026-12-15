@@ -869,6 +869,7 @@ async def admin_sync_all(request: Request, full: bool = False):
 from . import connector as _connector, delivery as _delivery, features as _features, integrations as _integrations  # noqa: E402
 from . import trash as _trash  # noqa: E402
 from . import uploads as _uploads  # noqa: E402
+from . import updates as _updates  # noqa: E402
 
 app.include_router(_features.router)
 app.include_router(_delivery.router)
@@ -876,6 +877,7 @@ app.include_router(_integrations.router)
 app.include_router(_connector.router)
 app.include_router(_trash.router)
 app.include_router(_uploads.router)
+app.include_router(_updates.router)
 app.add_middleware(_connector.MCPGate)  # /mcp → read-only MCP server for Claude
 
 

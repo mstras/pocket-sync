@@ -192,3 +192,57 @@
 h5.sub{font:600 13px var(--sans,inherit);margin:16px 0 4px;color:var(--ink)}
 @media (max-width:820px){.tstat{width:calc(100% - 36px)}}
 .users .av svg{width:18px;height:18px}
+
+/* ---- Settings: grouped pages */
+#setBody{padding:0}
+.setwrap{display:grid;grid-template-columns:220px minmax(0,1fr);background:linear-gradient(var(--line),var(--line)) 220px 0/1px 100% no-repeat}
+.setnav{padding:14px 10px 18px;position:sticky;top:0;align-self:start;display:flex;flex-direction:column;gap:2px}
+.sethead{font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);padding:14px 10px 6px}
+.setgap{height:12px}
+.setlink{display:flex;align-items:center;gap:10px;border:0;background:none;color:var(--ink-2);font-size:14px;padding:8px 10px;border-radius:9px;text-align:left;width:100%;cursor:pointer;position:relative}
+.setlink svg{width:17px;height:17px;flex:none;opacity:.8}
+.setlink span{flex:1;min-width:0}
+.setlink:hover{background:color-mix(in srgb,var(--ink) 6%,transparent);color:var(--ink)}
+.setlink[aria-current="true"]{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--ink);font-weight:600}
+.setver{padding:18px 10px 0;font-size:12px;color:var(--ink-3)}
+.setver a{color:var(--accent);font-weight:600;text-decoration:none}
+.setpane{padding:4px 28px 28px;min-width:0}
+.setpane-h{display:flex;align-items:center;gap:10px;padding:18px 0 2px}
+.setpane-h h2{margin:0;font:500 22px/1.2 var(--serif)}
+.setpane-h .back{display:none;border:0;background:none;color:var(--accent);font-size:15px;padding:4px 0;font-weight:500}
+.setpane .sec{border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px;margin:16px 0 0}
+.setpane .sec:last-child{border:1px solid var(--line)}
+.setpane .sec[data-g]{display:none}
+.setpane[data-show="account"] .sec[data-g="account"],.setpane[data-show="summaries"] .sec[data-g="summaries"],
+.setpane[data-show="email"] .sec[data-g="email"],.setpane[data-show="apps"] .sec[data-g="apps"],
+.setpane[data-show="phone"] .sec[data-g="phone"],.setpane[data-show="claude"] .sec[data-g="claude"],
+.setpane[data-show="users"] .sec[data-g="users"],.setpane[data-show="ai"] .sec[data-g="ai"],
+.setpane[data-show="server"] .sec[data-g="server"],.setpane[data-show="google"] .sec[data-g="google"],
+.setpane[data-show="about"] .sec[data-g="about"]{display:block}
+.updot{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block;flex:none}
+.updot[hidden]{display:none}
+.me.has-update{position:relative}
+.me.has-update::after{content:"";position:absolute;top:-1px;right:-1px;width:10px;height:10px;border-radius:50%;background:var(--accent);border:2px solid var(--bg)}
+.verrow{display:flex;align-items:center;gap:14px;margin-top:12px}
+.vernum{font:500 26px/1 var(--serif);padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.verrow b{display:block;font-size:15px}.verrow span{font-size:13px;color:var(--ink-3)}
+.upcard{margin-top:16px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:12px;padding:14px 16px;background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.uphead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.uphead span{font-size:12.5px;color:var(--ink-3)}
+.upnotes{margin-top:10px;max-height:300px;overflow:auto;font-size:13.5px;border-top:1px solid var(--line);padding-top:8px}
+.upnotes h2{font-size:15px;margin:8px 0 4px}.upnotes h3{font-size:14px;margin:10px 0 4px}
+@media (max-width:820px){
+  .setwrap{grid-template-columns:minmax(0,1fr);background:none}
+  .setnav{border:0;position:static;padding:8px 12px 20px}
+  .setwrap:not(.at-menu) .setnav{display:none}
+  .setwrap.at-menu .setpane{display:none}
+  .setlink{font-size:15.5px;padding:12px 10px;border-bottom:1px solid var(--line);border-radius:0}
+  .setlink::after{content:"›";color:var(--ink-3);font-size:20px;line-height:1}
+  .setlink[aria-current="true"]{background:none;font-weight:400}
+  .setpane{padding:0 16px calc(26px + env(safe-area-inset-bottom))}
+  .setpane-h{flex-direction:column;align-items:flex-start;gap:4px;padding-top:12px}
+  .setpane-h .back{display:block}
+  .setver{padding-top:22px;text-align:center}
+}
+a.btn{display:inline-flex;align-items:center;text-decoration:none}
+.upnotes.md p,.upnotes.md li{font:13.5px/1.55 var(--sans);margin:0 0 8px;max-width:none}
+.upnotes.md code{font:12.5px var(--mono);background:color-mix(in srgb,var(--ink) 7%,transparent);padding:1px 5px;border-radius:5px}

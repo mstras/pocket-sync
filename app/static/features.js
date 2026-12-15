@@ -451,7 +451,7 @@ PF.renderShare = async (fresh) => {
   const T = await api("/api/tokens"), mine = T.tokens.filter(t => t.scope === "upload");
   const https = /^https:/.test(T.upload_url);
   box.innerHTML = `
-    ${https ? "" : `<p class="help" style="color:var(--accent)">Phones need a secure <b>https</b> address for this. Open Pocket Library through your reverse proxy (an admin can set the public URL in Settings → Email server).</p>`}
+    ${https ? "" : `<p class="help" style="color:var(--accent)">Phones need a secure <b>https</b> address for this. Open Pocket Library through your reverse proxy (an admin can set the public address in Settings → Server).</p>`}
     <h5 class="sub">Android</h5>
     <ol class="steps">
       <li>Open Pocket Library in <b>Chrome</b> on your phone and sign in.</li>
@@ -545,6 +545,88 @@ PF.drawBulk = () => {
   document.querySelectorAll(".menu label").forEach(l => l.onclick = e => e.stopPropagation());
 };
 
+/* ---------------- Settings layout: grouped pages, version and updates */
+const SET_GROUPS = [
+  { head: "You" },
+  { id: "account", label: "Account", icon: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>' },
+  { id: "summaries", label: "Summaries", icon: '<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/>' },
+  { id: "email", label: "Email & highlights", icon: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>' },
+  { id: "apps", label: "Task & notes apps", icon: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>' },
+  { id: "phone", label: "Share from your phone", icon: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>' },
+  { id: "claude", label: "Claude connector", icon: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>' },
+  { head: "Admin", admin: true },
+  { id: "users", label: "Users", admin: true, icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 4.5a3.5 3.5 0 0 1 0 7M18 15c2 .6 3.3 2.2 3.8 5"/>' },
+  { id: "ai", label: "AI", admin: true, icon: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>' },
+  { id: "server", label: "Server", admin: true, icon: '<rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/>' },
+  { id: "google", label: "Google", admin: true, icon: '<path d="M20.5 12.2c0-.6-.1-1.2-.2-1.7H12v3.3h4.8a4.1 4.1 0 0 1-1.8 2.7v2.2h2.9c1.7-1.6 2.6-3.9 2.6-6.5z"/><path d="M12 21c2.4 0 4.5-.8 5.9-2.2L15 16.5c-.8.5-1.8.9-3 .9-2.3 0-4.3-1.6-5-3.7H4v2.3A9 9 0 0 0 12 21zM7 13.7a5.4 5.4 0 0 1 0-3.4V8H4a9 9 0 0 0 0 8z"/>' },
+  { head: "" },
+  { id: "about", label: "About", icon: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>' },
+];
+PF.setGroup = null;
+PF.settingsFrame = (html) => {
+  const admin = !!ME?.is_admin, groups = SET_GROUPS.filter(g => admin || !g.admin);
+  const g0 = PF.setGroup || (PF.phone() ? null : "account");
+  return `<div class="setwrap${g0 ? "" : " at-menu"}" id="setWrap">
+    <nav class="setnav" aria-label="Settings sections">
+      ${groups.map(g => g.head !== undefined ? (g.head ? `<div class="sethead">${esc(g.head)}</div>` : `<div class="setgap"></div>`)
+        : `<button class="setlink" data-g="${g.id}" aria-current="${g.id === g0}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${g.icon}</svg><span>${esc(g.label)}</span>${g.id === "about" ? `<i class="updot" id="navUpdot" hidden></i>` : ""}</button>`).join("")}
+      <div class="setver" id="setVer">Pocket Library ${esc(ME?.version || "")}</div>
+    </nav>
+    <div class="setpane" id="setPane" data-show="${g0 || ""}">
+      <div class="setpane-h"><button class="back" id="setBack">‹ Settings</button><h2 id="setPaneTitle">${esc(groups.find(g => g.id === g0)?.label || "")}</h2></div>
+      ${html}
+    </div></div>`;
+};
+PF.showSetGroup = (g) => {
+  PF.setGroup = g;
+  const wrap = $("#setWrap"), pane = $("#setPane"); if (!wrap) return;
+  wrap.classList.toggle("at-menu", !g); pane.dataset.show = g || "";
+  wrap.querySelectorAll(".setlink").forEach(b => b.setAttribute("aria-current", b.dataset.g === g));
+  $("#setPaneTitle").textContent = SET_GROUPS.find(x => x.id === g)?.label || "";
+  $("#setBody").scrollTop = 0;
+  if (g === "about") PF.renderAbout(false);
+};
+PF.wireSettingsFrame = () => {
+  document.querySelectorAll("#setWrap .setlink").forEach(b => b.onclick = () => PF.showSetGroup(b.dataset.g));
+  $("#setBack").onclick = () => PF.showSetGroup(null);
+  PF.checkVersion(false);
+};
+/* version + update check */
+PF.version = null;
+PF.checkVersion = async (force) => {
+  try { PF.version = await api("/api/version" + (force ? "?check=true" : "")); } catch { return null; }
+  const v = PF.version, up = v.update_available;
+  document.getElementById("meBtn")?.classList.toggle("has-update", up);
+  const dot = $("#navUpdot"); if (dot) dot.hidden = !up;
+  const sv = $("#setVer");
+  if (sv) sv.innerHTML = `Pocket Library ${esc(v.current)}${up ? ` · <a href="#" id="setVerUp">${esc(v.latest)} available</a>` : ""}`;
+  const l = $("#setVerUp"); if (l) l.onclick = e => { e.preventDefault(); PF.showSetGroup("about"); };
+  if (PF.setGroup === "about") PF.renderAbout(false, true);
+  return v;
+};
+PF.renderAbout = async (force, have) => {
+  const box = $("#aboutBody"); if (!box) return;
+  if (force) box.innerHTML = working("Checking GitHub…");
+  const v = (have && PF.version) || await PF.checkVersion(force) || PF.version;
+  if (!v) { box.innerHTML = `<p class="help">Version ${esc(ME?.version || "")}</p>`; return; }
+  const admin = !!ME?.is_admin;
+  const state = !v.enabled ? `Update checks are off (<code>UPDATE_CHECK=false</code>).`
+    : v.error ? `Couldn't check for updates: ${esc(v.error)}.`
+    : v.update_available ? "" : admin ? `You're up to date.` : "";
+  box.innerHTML = `
+    <div class="verrow"><div class="vernum">${esc(v.current)}</div><div><b>Pocket Library</b><span>Installed version</span></div></div>
+    ${v.update_available ? `<div class="upcard">
+        <div class="uphead"><i class="updot"></i><b>Version ${esc(v.latest)} is available</b>${v.published_at ? `<span>released ${esc(ago(v.published_at))}</span>` : ""}</div>
+        ${v.notes ? `<div class="upnotes md">${PF.md(v.notes).replace(/`([^`<]+)`/g, "<code>$1</code>")}</div>` : ""}
+        <p class="help" style="margin:12px 0 6px">To update, change the image in your compose file to <code>ghcr.io/mstras/pocket-sync:${esc(v.latest)}</code> (or use <code>:latest</code>), then pull and redeploy. Your recordings and settings are kept.</p>
+        <div class="rowbtns"><a class="btn" href="${esc(v.url)}" target="_blank" rel="noopener" style="text-decoration:none">Release notes on GitHub</a></div></div>` : ""}
+    ${state ? `<p class="help" style="margin-top:14px">${state}${admin && v.checked_at ? ` Last checked ${esc(ago(new Date(v.checked_at * 1000).toISOString()))}.` : ""}</p>` : ""}
+    <div class="rowbtns" style="margin-top:10px">${admin && v.enabled ? `<button class="btn ghost" id="verCheck">Check now</button>` : ""}
+      <a class="btn ghost" href="https://github.com/mstras/pocket-sync" target="_blank" rel="noopener" style="text-decoration:none">GitHub</a>
+      <a class="btn ghost" href="https://github.com/mstras/pocket-sync/blob/main/CHANGELOG.md" target="_blank" rel="noopener" style="text-decoration:none">Changelog</a></div>`;
+  const b = $("#verCheck"); if (b) b.onclick = () => PF.renderAbout(true);
+};
+
 /* ---------------- Settings sections */
 const sw = (id, on, label) => `<label class="switch" style="margin:8px 0"><input type="checkbox" id="${id}"${on ? " checked" : ""}> ${label}</label>`;
 PF.renderSettings = async (me) => {
@@ -553,13 +635,13 @@ PF.renderSettings = async (me) => {
   const anyAI = Object.values(S.ai).some(Boolean);
   const tzs = (Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [S.timezone]);
   box.innerHTML = `
-  <section class="sec"><h4>Summaries &amp; automation</h4>
+  <section class="sec" data-g="summaries"><h4>Summaries &amp; automation</h4>
     <p class="help">These run on recordings you make after turning them on, never on your whole history.${anyAI ? "" : " An admin needs to set up AI first."}</p>
     ${sw("sAutoSpk", S.auto_speakers, "Name speakers automatically")}<br>
     <label class="field"><span>Write this summary for every new recording</span><select id="sAutoTpl">${templateSelect(T, S.auto_template, "Don't write one (use Pocket's)")}</select></label>
     ${S.gemini_transcription ? sw("sAutoGem", S.auto_gemini, "Make a Gemini transcript for every new recording") : ""}
     <div class="rowbtns"><button class="btn ghost" id="sSave1">Save</button></div></section>
-  <section class="sec"><h4>Email &amp; Daily Highlights</h4>
+  <section class="sec" data-g="email"><h4>Email &amp; Daily Highlights</h4>
     ${S.smtp_configured ? "" : `<p class="help">An admin needs to add an email server before anything can be emailed.</p>`}
     <label class="field"><span>Your email address</span><input type="text" id="sEmail" value="${esc(S.email)}" placeholder="you@example.com" autocomplete="email"></label>
     ${sw("sMailSum", S.email_summaries, "Email me a summary of each new recording")}
@@ -569,16 +651,16 @@ PF.renderSettings = async (me) => {
     <label class="field"><span>Time zone</span><select id="sTz">${tzs.map(z => `<option${z === S.timezone ? " selected" : ""}>${esc(z)}</option>`).join("")}</select></label></div>
     <div class="err-line" id="sErr2"></div>
     <div class="rowbtns"><button class="btn ghost" id="sSave2">Save</button>${S.smtp_configured ? `<button class="mini" id="sTest">Send a test email</button>` : ""}</div></section>
-  <section class="sec"><h4>Task &amp; notes apps</h4>
+  <section class="sec" data-g="apps"><h4>Task &amp; notes apps</h4>
     <p class="help">Send action items to your task app, or a summary page to your notes app. Turn on “Send automatically” to do it for every new recording.</p>
     <div id="integList">${P.map(p => integCard(p)).join("")}</div></section>
-  <section class="sec" id="claudeSec"><h4>Claude connector</h4>
+  <section class="sec" data-g="claude" id="claudeSec"><h4>Claude connector</h4>
     <p class="help">Let Claude search your recordings: ask “what did Dana say about EPD last week?” in any Claude chat. Claude gets <b>read-only</b> access to <b>your</b> library only, with the token you create here.</p>
     <div id="claudeBody">${working("Loading…")}</div></section>
-  <section class="sec" id="shareSec"><h4>Share from your phone</h4>
+  <section class="sec" data-g="phone" id="shareSec"><h4>Share from your phone</h4>
     <p class="help">Send audio from any app on your phone (voice memos, WhatsApp voice notes, other recorders) to Pocket Library. It's transcribed with Gemini automatically and then treated like any other recording. Uploads stay on this server; they aren't added to your Pocket account.</p>
     <div id="shareBody">${working("Loading…")}</div></section>
-  <section class="sec"><h4>My summary templates</h4>
+  <section class="sec" data-g="summaries"><h4>My summary templates</h4>
     <p class="help">${T.filter(t => t.builtin).length} built-in templates, plus your own. Describe the sections you want; the AI only uses what's in the recording.</p>
     <div id="tplList">${T.filter(t => !t.builtin).map(t => `<div class="tpl" data-id="${t.id}"><b>${esc(t.name)}</b><small>${esc(t.category)}</small><button class="mini" data-a="edit">Edit</button><button class="mini" data-a="del">Delete</button></div>`).join("") || `<p class="help" style="color:var(--ink-3)">None yet.</p>`}</div>
     <div class="newsum" style="margin-top:12px"><label class="field"><span>Start from a built-in (optional)</span><select id="tFrom">${templateSelect(T.filter(t => t.builtin), "", "Blank")}</select></label>
@@ -608,7 +690,7 @@ PF.renderConnector = async (fresh) => {
   const local = /\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|:\d+\/mcp$|^http:/.test(T.mcp_url);
   box.innerHTML = `
     <div class="field"><span>Connector URL</span><div class="copy"><code>${esc(T.mcp_url)}</code><button data-copy="${esc(T.mcp_url)}">Copy</button></div></div>
-    ${local ? `<p class="help" style="color:var(--accent)">Claude connects from Anthropic's cloud, so this must be a public <b>https</b> address on the standard port. An admin can set the public URL in Settings → Email server.</p>` : ""}
+    ${local ? `<p class="help" style="color:var(--accent)">Claude connects from Anthropic's cloud, so this must be a public <b>https</b> address on the standard port. An admin can set the public address in Settings → Server.</p>` : ""}
     ${fresh ? `<div class="newsum"><b style="font-size:14px">Your new token. Copy it now; it won't be shown again.</b>
       <div class="copy" style="margin-top:8px"><code>${esc(fresh)}</code><button data-copy="${esc(fresh)}">Copy</button></div>
       <p class="desc">Header to add in Claude: <code>Authorization</code> = <code>Bearer ${esc(fresh.slice(0, 10))}…</code></p></div>` : ""}
@@ -671,7 +753,7 @@ PF.renderAdmin = async () => {
   const box = $("#pfAdmin"); if (!box) return;
   const [A, E, G] = await Promise.all([api("/api/admin/ai"), api("/api/admin/email"), api("/api/admin/google")]);
   box.innerHTML = `
-  <section class="sec"><h4>AI (admin)</h4>
+  <section class="sec" data-g="ai"><h4>AI</h4>
     <p class="help">Gemini uses <code>GEMINI_API_KEY</code> from the server's .env (${A.gemini_available ? "set" : "<b>not set</b>"}). Ollama runs on your own hardware: free and private, but slower and weaker on long recordings.</p>
     <div class="grid2"><label class="field"><span>Default</span><select id="aProv"><option value="gemini"${A.provider === "gemini" ? " selected" : ""}>Gemini</option><option value="ollama"${A.provider === "ollama" ? " selected" : ""}>Ollama</option></select></label>
     <label class="field"><span>Gemini model</span><input type="text" id="aGm" value="${esc(A.gemini_model)}"></label>
@@ -682,7 +764,7 @@ PF.renderAdmin = async () => {
     <p class="help" style="margin-top:12px">Per feature (optional):</p>
     ${Object.entries(A.feature_names).map(([k, n]) => `<div class="feat"><span>${esc(n)}</span><select data-feat="${k}"><option value="">Default</option><option value="gemini"${A.features?.[k] === "gemini" ? " selected" : ""}>Gemini</option><option value="ollama"${A.features?.[k] === "ollama" ? " selected" : ""}>Ollama</option></select></div>`).join("")}
     <div class="err-line" id="aErr"></div><div class="rowbtns"><button class="btn ghost" id="aSave">Save</button><button class="mini" data-test="gemini">Test Gemini</button><button class="mini" data-test="ollama">Test Ollama</button></div></section>
-  <section class="sec"><h4>Email server (admin)</h4>
+  <section class="sec" data-g="server"><h4>Email server &amp; public address</h4>
     <p class="help">Used for emailed summaries and Daily Highlights. For Gmail use smtp.gmail.com, port 587, STARTTLS and an app password.</p>
     <div class="grid2"><label class="field"><span>SMTP host</span><input type="text" id="eHost" value="${esc(E.host)}" placeholder="smtp.gmail.com"></label>
     <label class="field"><span>Port</span><input type="text" id="ePort" value="${esc(E.port)}" placeholder="587"></label>
@@ -692,7 +774,7 @@ PF.renderAdmin = async () => {
     <label class="field"><span>Password</span><input type="password" id="ePass" placeholder="${E.password_set ? "Saved — type to replace" : ""}" autocomplete="new-password"></label></div>
     <label class="field"><span>Public URL of this Pocket Library (for links in emails and tasks)</span><input type="text" id="ePub" value="${esc(E.public_url)}" placeholder="https://pocket.example.com"></label>
     <div class="err-line" id="eErr"></div><div class="rowbtns"><button class="btn ghost" id="eSave">Save</button></div></section>
-  <section class="sec"><h4>Google (admin)</h4>
+  <section class="sec" data-g="google"><h4>Google</h4>
     <p class="help"><b>Google Tasks:</b> create an OAuth client (Web application) in Google Cloud Console, enable the Tasks API, and add this redirect URI:</p>
     <div class="copy"><code>${esc(G.redirect_uri)}</code></div>
     <div class="grid2"><label class="field"><span>Client ID</span><input type="text" id="gId" value="${esc(G.client_id)}"></label>

@@ -8,6 +8,11 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 
 ![Desktop — summary](docs/mockups/desktop-summary-light.png)
 
+## What's new in 1.5.3
+
+- **Tidier Settings.** Settings is now split into pages (Account, Summaries, Email & highlights, Task & notes apps, Share from your phone, Claude connector, plus Users, AI, Server and Google for admins) instead of one long list. On a phone it opens to a menu.
+- **Version and updates.** Settings → **About** shows the installed version and, for admins, whether a newer release is out, with its release notes. A dot on your avatar means an update is available. See [Updates](#updates).
+
 ## What's new in 1.5.0
 
 - **Send recordings from your phone.** Share any audio file (Voice Memos, WhatsApp voice notes, other recorders) to Pocket Library from the iPhone or Android share sheet, or upload it on the web. It's transcribed with Gemini automatically and then works like any other recording. See [Send recordings from your phone](#send-recordings-from-your-phone) for step-by-step guides for iPhone and Android.
@@ -98,6 +103,10 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 |---|---|
 | <img src="docs/mockups/desktop-claude-connector-light.png" alt="Claude connector settings"> | <img src="docs/mockups/desktop-trash-light.png" alt="Trash"> |
 
+| Settings | About and updates |
+|---|---|
+| <img src="docs/mockups/desktop-settings-light.png" alt="Settings"> | <img src="docs/mockups/desktop-about-light.png" alt="About: version and update available"> |
+
 | Uploaded recording, transcribing | Share from your phone (settings) |
 |---|---|
 | <img src="docs/mockups/desktop-upload-light.png" alt="Uploaded recording being transcribed"> | <img src="docs/mockups/desktop-share-settings-light.png" alt="Share from your phone settings"> |
@@ -120,9 +129,9 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 | --- | --- | --- | --- |
 | <img src="docs/mockups/phone-settings-light.png" alt="Settings — light" width="180"> | <img src="docs/mockups/phone-settings-dark.png" alt="Settings — dark" width="180"> | <img src="docs/mockups/phone-claude-connector-light.png" alt="Claude connector" width="180"> | <img src="docs/mockups/phone-trash-light.png" alt="Trash" width="180"> |
 
-| Uploaded recording | Share from your phone |
-| --- | --- |
-| <img src="docs/mockups/phone-upload-light.png" alt="Uploaded recording" width="240"> | <img src="docs/mockups/phone-share-settings-light.png" alt="Share from your phone" width="240"> |
+| Uploaded recording | Share from your phone | About and updates |
+| --- | --- | --- |
+| <img src="docs/mockups/phone-upload-light.png" alt="Uploaded recording" width="240"> | <img src="docs/mockups/phone-share-settings-light.png" alt="Share from your phone" width="240"> | <img src="docs/mockups/phone-about-light.png" alt="About and updates" width="240"> |
 
 ## Users
 
@@ -269,6 +278,17 @@ Use the upload button (↑) next to the sync button, or drag audio files onto th
 | “File is larger than 500 MB” | Raise `UPLOAD_MAX_MB`, and check your reverse proxy's upload limit too (nginx `client_max_body_size`). |
 | Stuck on **Not transcribed yet** | Check `GEMINI_API_KEY` is set and tap **Try again**. The error message says what went wrong. |
 
+## Updates
+
+Settings → **About** shows which version you're running. For admins, Pocket Library also checks GitHub for a newer release (once every six hours) and, when there is one:
+
+- shows a dot on your avatar and on **About**, and "x.y.z available" at the bottom of the Settings menu;
+- shows the release notes, with a link to the release on GitHub and a **Check now** button.
+
+To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.3`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
+
+The check is one anonymous request to `api.github.com`; nothing about your server or recordings is sent. Turn it off with `UPDATE_CHECK=false` in `.env`. Regular users see the version, but not update notices, since only an admin can update.
+
 ## Setting up AI, email and apps
 
 ### AI (admin: Settings → AI)
@@ -278,11 +298,11 @@ Use the upload button (↑) next to the sync button, or drag audio files onto th
 - **When Gemini is overloaded** (503 "high demand") or rate-limited (429), Pocket Library retries with increasing waits, then tries your **fallback models** (default `gemini-3.5-flash-lite`), then **Ollama** if one is set up. The progress line shows what's happening. Change these under Settings → AI or with `GEMINI_FALLBACK_MODELS`, `GEMINI_RETRIES` and `FALLBACK_TO_OLLAMA`.
 - **Per feature:** choose Gemini or Ollama separately for summaries, speaker names, Ask, Deep Research, infographics, Daily Highlights and action-item extraction. **Test** buttons check each provider.
 
-### Automations (each user: Settings → Summaries & automation)
+### Automations (each user: Settings → Summaries)
 
 These are speaker naming, a summary template for every new recording, and a Gemini transcript for every new recording. To avoid a flood of AI calls and emails when someone connects an account with years of history, automations only run on recordings made **after** they were switched on.
 
-### Email (admin: Settings → Email server; each user: Settings → Email & Daily Highlights)
+### Email (admin: Settings → Server; each user: Settings → Email & highlights)
 
 The admin adds an SMTP server: for Gmail that's `smtp.gmail.com`, port 587, STARTTLS and an [app password](https://myaccount.google.com/apppasswords). The admin also sets the **public URL** of the app, which is used for "Open in Pocket Library" links in emails and tasks. Each user then sets their own address, turns on summary emails and/or Daily Highlights, and picks the hour and time zone.
 
@@ -312,7 +332,7 @@ Pocket Library includes a **read-only MCP server** at `/mcp`, so Claude can sear
 **Tools Claude gets:** `search_recordings` (full-text search with date, tag and speaker filters), `list_recordings`, `get_recording` (summaries, action items and transcript), `get_transcript` (paged), `get_action_items` (across recordings), `get_daily_highlights` and `library_overview`. Every tool is read-only: Claude can't change, send or delete anything.
 
 **Requirements and safety**
-- Claude connects from Anthropic's cloud, so `/mcp` must be reachable from the internet over **HTTPS on the standard port** through your reverse proxy. Set the public URL under Settings → Email server so the right address is shown.
+- Claude connects from Anthropic's cloud, so `/mcp` must be reachable from the internet over **HTTPS on the standard port** through your reverse proxy. Set the public URL under Settings → Server so the right address is shown.
 - Each token only sees its owner's library. Revoke a token in Settings and it stops working immediately. Tokens are stored as SHA-256 hashes.
 - Results include links back into Pocket Library, so Claude can point you to the exact recording.
 - Other MCP clients (Claude Code, Claude Desktop, any MCP-compatible tool) can use the same URL and header.
@@ -342,7 +362,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.2`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.3`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.5.3 — 2026-12-15
+
+### Changed
+- **Settings is split into pages** instead of one long list: Account, Summaries, Email & highlights, Task & notes apps, Share from your phone and Claude connector, plus Users, AI, Server and Google for admins, and About. On desktop there's a menu on the left; on a phone it opens to a menu with a back button on each page.
+- Each part of Settings is a card, and "Email server" is now **Server** (it also holds the public address).
+
+### Added
+- **Version and update check.** Settings → **About** shows the installed version. Admins also see when a newer release is on GitHub, with its release notes and a **Check now** button; a dot on the avatar and on About flags it. The check runs at most every six hours, sends nothing about your server, and can be turned off with `UPDATE_CHECK=false`.
+- `GET /api/version`.
+
+### Fixed
+- Release image builds now also run for tags written `V1.2.3` (capital V).
+
 ## v1.5.2 — 2026-12-15
 
 ### Fixed
