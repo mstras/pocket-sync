@@ -262,9 +262,9 @@ function dayLabel(iso){
 
 /* ---------------- list */
 async function loadList(){
-  const p = new URLSearchParams({q:state.q, tag:state.tag, speaker:state.speaker});
+  const p = new URLSearchParams({q:state.q, tag:state.tag, speaker:state.speaker, archived: state.archivedView ? 1 : 0});
   const d = await api("/api/recordings?"+p);
-  Object.assign(state, {list:d.recordings, tags:d.tags, speakers:d.speakers, gemini:d.gemini_available, connected:d.pocket_connected, trash:d.trash});
+  Object.assign(state, {list:d.recordings, tags:d.tags, speakers:d.speakers, gemini:d.gemini_available, connected:d.pocket_connected, trash:d.trash, archivedCount:d.archived});
   $("#count").textContent = d.recordings.length === d.total ? d.total : d.recordings.length+"/"+d.total;
   renderFilters(); renderList();
 }
@@ -289,8 +289,9 @@ function renderList(){
   const L = $("#list");
   if (!state.list.length) {
     if (!state.connected && !state.q) { L.innerHTML = `<div class="connect"><b>Connect your Pocket</b>Add your Pocket API key and your recordings will start copying to this server.<br><button class="btn" id="goConnect">Open settings</button></div>`; $("#goConnect").onclick = () => openSettings("account"); return; }
-    L.innerHTML = `<div class="empty">${state.q||state.tag||state.speaker ? "Nothing matches." : "No recordings yet. New ones show up here a few minutes after they finish processing in Pocket."}</div>`; return; }
-  let html="", last="";
+    L.innerHTML = PF.archivedHead() + `<div class="empty">${state.archivedView ? "Nothing archived. Swipe a recording or use the archive button to move it here." : state.q||state.tag||state.speaker ? "Nothing matches." : "No recordings yet. New ones show up here a few minutes after they finish processing in Pocket."}</div>` + PF.listFoot();
+    PF.wireListFoot(); return; }
+  let html=PF.archivedHead(), last="";
   for (const r of state.list) {
     const g = dayLabel(r.recording_at); if (g!==last) { html += `<div class="group">${esc(g)}</div>`; last=g; }
     const t = r.recording_at ? new Date(r.recording_at).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}) : "";
@@ -300,14 +301,16 @@ function renderList(){
       <div class="meta"><span class="badge">${esc(dur(r.duration))}</span>
         ${r.tags.map(x=>`<span class="tag"><span class="sw" style="background:${esc(x.color||"#999")}"></span>${esc(x.name)}</span>`).join("")}
         ${r.has_gemini? '<span class="badge">GEMINI</span>':''}${r.has_audio? '' : '<span class="badge">NO AUDIO</span>'}
-        ${r.transcription==="pending"||r.transcription==="running"? '<span class="badge live">TRANSCRIBING</span>' : r.transcription==="failed"? '<span class="badge warn">NOT TRANSCRIBED</span>' : ''}</div>
+        ${r.transcription==="pending"||r.transcription==="running"? '<span class="badge live">TRANSCRIBING</span>' : r.transcription==="failed"? '<span class="badge warn">NOT TRANSCRIBED</span>' : ''}
+        ${r.archived && !state.archivedView ? '<span class="badge">ARCHIVED</span>' : ''}</div>
     </button>`;
   }
-  if (state.trash) html += `<button class="trashlink" id="trashLink">${PF.icons.trash}Trash · ${state.trash}</button>`;
+  html += PF.listFoot();
   L.innerHTML = html;
-  const tl = $("#trashLink"); if (tl) tl.onclick = e => { e.stopPropagation(); PF.show("trash", true); };
+  PF.wireListFoot();
 }
 $("#list").addEventListener("click", e => { const b=e.target.closest(".item"); if (!b) return;
+  if (PF.justSwiped && Date.now() - PF.justSwiped < 500) return;
   if (state.selecting) { const id=b.dataset.id; PF.selected.has(id)? PF.selected.delete(id) : PF.selected.add(id); b.setAttribute("aria-checked", PF.selected.has(id)); PF.drawBulk(); return; }
   PF.view="library"; document.querySelectorAll("#nav button").forEach(x=>x.setAttribute("aria-pressed", x.dataset.v==="library"));
   openRec(b.dataset.id, true); });

@@ -67,6 +67,8 @@ USER_DEFAULTS = {
     "auto_gemini": False,
     "email_template": "",
     "automations_since": "",
+    "swipe_left": "delete",   # phone list: swipe a recording left / right to …
+    "swipe_right": "archive",
 }
 
 
@@ -825,6 +827,9 @@ async def api_settings_save(request: Request):
     u = require_user(request)
     body = await json_body(request)
     allowed = {k: body[k] for k in USER_DEFAULTS if k in body and k != "automations_since"}
+    for k in ("swipe_left", "swipe_right"):
+        if k in allowed and allowed[k] not in ("archive", "delete", "none"):
+            raise HTTPException(400, f"{k} must be archive, delete or none")
     if "highlights_hour" in allowed:
         allowed["highlights_hour"] = max(0, min(23, int(allowed["highlights_hour"])))
     if "timezone" in allowed:

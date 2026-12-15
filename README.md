@@ -8,6 +8,11 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 
 ![Desktop — summary](docs/mockups/desktop-summary-light.png)
 
+## What's new in 1.5.4
+
+- **Swipe to archive or delete**, like Gmail. On a phone or tablet, swipe a recording right to archive it or left to delete it, with Undo. Choose what each direction does in Settings → Account.
+- **Archive.** Archived recordings leave the library list but stay searchable and keep everything. Find them under **Archived** at the bottom of the list. There's also an Archive button on each recording and in Select mode. See [Archiving and swiping](#archiving-and-swiping).
+
 ## What's new in 1.5.3
 
 - **Tidier Settings.** Settings is now split into pages (Account, Summaries, Email & highlights, Task & notes apps, Share from your phone, Claude connector, plus Users, AI, Server and Google for admins) instead of one long list. On a phone it opens to a menu.
@@ -129,6 +134,10 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 | --- | --- | --- | --- |
 | <img src="docs/mockups/phone-settings-light.png" alt="Settings — light" width="180"> | <img src="docs/mockups/phone-settings-dark.png" alt="Settings — dark" width="180"> | <img src="docs/mockups/phone-claude-connector-light.png" alt="Claude connector" width="180"> | <img src="docs/mockups/phone-trash-light.png" alt="Trash" width="180"> |
 
+| Swipe to archive | Archived | |
+| --- | --- | --- |
+| <img src="docs/mockups/phone-swipe-light.png" alt="Swiping a recording to archive it" width="240"> | <img src="docs/mockups/phone-archived-light.png" alt="Archived recordings" width="240"> | |
+
 | Uploaded recording | Share from your phone | About and updates |
 | --- | --- | --- |
 | <img src="docs/mockups/phone-upload-light.png" alt="Uploaded recording" width="240"> | <img src="docs/mockups/phone-share-settings-light.png" alt="Share from your phone" width="240"> | <img src="docs/mockups/phone-about-light.png" alt="About and updates" width="240"> |
@@ -151,6 +160,26 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 - **Highlights** (top nav): your Daily Highlights by day. **Write highlights** makes today's or yesterday's on demand.
 - **Export:** PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON or the original audio, with or without the transcript.
 - **Send:** one task per action item (Todoist, Google Tasks, Linear, Asana, ClickUp), or one page per recording with the summary and a checklist (Notion, Google Keep).
+
+### Archiving and swiping
+
+**Archive** moves a recording out of your library list without deleting anything, like archiving an email in Gmail:
+
+- Archived recordings still turn up when you **search** (marked **ARCHIVED**), and Ask, Daily Highlights, exports and the Claude connector still use them.
+- Open them from **Archived** at the bottom of the library list. **‹ Library** goes back.
+- Move one back with the same button on the recording (**Move to library**), with **Select → Move to library**, or by swiping it in the Archived view.
+
+**Swipe** (phone or tablet, in the browser or the installed app):
+
+| Swipe | Default | What you see |
+|---|---|---|
+| Right → | **Archive** (in Archived: Move to library) | Green |
+| ← Left | **Delete** (to Trash) | Orange |
+
+- Swipe past about a third of the width, or flick, to do it. A shorter swipe springs back.
+- Every swipe shows a message with **Undo**.
+- Change what each direction does, or turn a direction off, in **Settings → Account → Swipe actions**.
+- On a computer, use the **Archive** button on a recording, or **Select** to archive several at once.
 
 ### Deleting recordings
 
@@ -287,7 +316,7 @@ Settings → **About** shows which version you're running. For admins, Pocket Li
 - shows a dot on your avatar and on **About**, and "x.y.z available" at the bottom of the Settings menu;
 - shows the release notes, with a link to the release on GitHub and a **Check now** button.
 
-To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.3`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
+To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.4`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
 
 The check is one anonymous request to `api.github.com`; nothing about your server or recordings is sent. Turn it off with `UPDATE_CHECK=false` in `.env`. Regular users see the version, but not update notices, since only an admin can update.
 
@@ -364,7 +393,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.3`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.4`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 
@@ -412,6 +441,7 @@ Everything the app does goes through a JSON API that you can call yourself with 
 |---|---|
 | Recordings | `GET /api/recordings` (`q`, `tag`, `speaker`, `date_from`, `date_to`), `GET /api/recordings/{id}`, `GET …/audio`, `POST …/sync`, `POST …/gemini`, `DELETE /api/recordings/{id}`, `POST /api/recordings/delete` (`ids`) |
 | Uploads | `POST /api/upload` (multipart `file`, optional `title`, `recorded_at`; session with `X-Pocket-Upload: 1`, or `Authorization: Bearer psk_…` upload token), `POST /share-target` (Android), `POST …/transcribe` |
+| Archive | `POST /api/recordings/{id}/archive`, `DELETE /api/recordings/{id}/archive`, `POST /api/recordings/archive` (`ids`, `archived`), `GET /api/recordings?archived=1` |
 | Trash | `GET /api/trash`, `POST /api/trash/{id}/restore`, `DELETE /api/trash/{id}`, `DELETE /api/trash` (empty), `POST /api/trash/{id}/resync` |
 | Summaries | `GET /api/templates`, `POST/PUT/DELETE /api/templates[/{id}]`, `GET/POST …/summaries`, `DELETE …/summaries/{template}` |
 | Speakers & actions | `GET/PUT …/speakers`, `POST …/speakers/auto`, `GET …/actions`, `POST …/actions/extract` |

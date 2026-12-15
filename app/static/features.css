@@ -248,3 +248,22 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .upnotes.md code{font:12.5px var(--mono);background:color-mix(in srgb,var(--ink) 7%,transparent);padding:1px 5px;border-radius:5px}
 details.manual{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
 details.manual summary{cursor:pointer;color:var(--ink-2);font-size:14px;font-weight:500}
+
+/* ---- archive + swipe */
+#list{position:relative}
+.item.swiping{position:relative;z-index:1;background:var(--bg);touch-action:pan-y}
+.swipebg{position:absolute;left:0;right:0;border-radius:var(--r);display:flex;align-items:center;padding:0 22px;color:#fff;font-weight:600;font-size:14px;background:var(--line);transition:background .15s}
+.swipebg.left{justify-content:flex-end}
+.swipebg span{display:flex;align-items:center;gap:8px;opacity:.75;transition:opacity .15s,transform .15s}
+.swipebg.past span{opacity:1;transform:scale(1.06)}
+.swipebg svg{width:20px;height:20px}
+.swipebg.archive,.swipebg.unarchive{background:#3f7d5a}
+.swipebg.delete{background:#c2410c}
+.swipebg.none{background:var(--line)}
+.item{touch-action:pan-y}
+.archhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:6px 8px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.archhead .back{border:0;background:none;color:var(--accent);font-size:14px;padding:0;font-weight:500}
+.archhead b{font:500 19px var(--serif)}
+.archhead span{flex-basis:100%;font-size:12.5px;color:var(--ink-3)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+@media (max-width:520px){.grid2{grid-template-columns:1fr}}

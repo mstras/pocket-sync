@@ -11,6 +11,8 @@ const I = {
   chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
   lib: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>',
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg>',
+  unarchive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M12 17v-5m-2.5 2.5L12 12l2.5 2.5"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
   print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>',
 };
@@ -39,7 +41,7 @@ PF.restore = async (ids) => {
   document.getElementById("atoast")?.classList.remove("on");
   for (const id of ids) await api(`/api/trash/${enc(id)}/restore`, { method: "POST" });
   toast(ids.length > 1 ? `Restored ${ids.length} recordings` : "Recording restored"); await loadList();
-  if (ids.length === 1 && PF.view === "library") openRec(ids[0], true);
+  if (ids.length === 1 && PF.view === "library" && !PF.phone()) openRec(ids[0], true);  // phones stay on the list
 };
 
 /* ---------------- jobs */
@@ -158,6 +160,10 @@ PF.decorateDetail = async (d) => {
     ${d.has_audio ? `<button data-v="audio">Audio<small>original</small></button>` : ""}<button data-v="json">Raw data<small>.json</small></button>
     <hr><label><input type="checkbox" id="exTr" checked> Include transcript</label>`,
     (fmt, b, m) => { const tr = m.querySelector("#exTr")?.checked ? 1 : 0; location.href = `/api/recordings/${enc(d.id)}/export/${fmt}?transcript=${tr}`; });
+  const arc = document.createElement("span"); arc.className = "menuwrap";
+  arc.innerHTML = `<button class="iconbtn" title="${d.archived ? "Move to library" : "Archive"}" aria-label="${d.archived ? "Move to library" : "Archive"}">${d.archived ? I.unarchive : I.archive}</button>`;
+  acts.appendChild(arc);
+  arc.firstChild.onclick = () => PF.archive([d.id], !d.archived, d.title);
   const del = document.createElement("span"); del.className = "menuwrap";
   del.innerHTML = `<button class="iconbtn" title="Delete recording" aria-label="Delete recording">${I.trash}</button>`;
   acts.appendChild(del);
@@ -511,6 +517,91 @@ PF.renderShare = async (fresh) => {
     await api(`/api/tokens/${b.dataset.revoke}`, { method: "DELETE" }); toast("Token revoked"); PF.renderShare(); });
 };
 
+/* ---------------- archive + swipe */
+PF.archive = async (ids, on, title) => {
+  try {
+    await api("/api/recordings/archive", jsonOpts("POST", { ids, archived: on }));
+    const what = title && ids.length === 1 ? `“${title}”` : `${ids.length} recording${ids.length > 1 ? "s" : ""}`;
+    PF.actionToast(on ? `Archived ${what}` : `Moved ${what} to the library`, "Undo", async () => {
+      await api("/api/recordings/archive", jsonOpts("POST", { ids, archived: !on })); await loadList();
+      if (ids.length === 1 && !PF.phone()) openRec(ids[0], false); });
+    if (state.cur && ids.includes(state.cur.id) && !state.q) await PF.afterDelete(ids);
+    else { await loadList(); if (state.cur && ids.includes(state.cur.id)) openRec(state.cur.id, false, true); }
+  } catch (err) { toast(err.message); }
+};
+PF.deleteOne = async (id, title) => {
+  try { await api(`/api/recordings/${enc(id)}`, { method: "DELETE" });
+    PF.actionToast(`Deleted “${title}”`, "Undo", () => PF.restore([id])); await PF.afterDelete([id]); }
+  catch (err) { toast(err.message); loadList(); }
+};
+PF.archivedHead = () => state.archivedView ? `<div class="archhead"><button class="back" id="archBack">‹ Library</button><b>Archived</b>
+  <span>Archived recordings stay searchable and keep their summaries.</span></div>` : "";
+PF.listFoot = () => (!state.archivedView && state.archivedCount ? `<button class="trashlink" id="archLink">${I.archive}Archived · ${state.archivedCount}</button>` : "")
+  + (state.trash && !state.archivedView ? `<button class="trashlink" id="trashLink">${I.trash}Trash · ${state.trash}</button>` : "");
+PF.setArchivedView = async (on) => {
+  state.archivedView = on; PF.toggleSelect?.(false); $("#list").scrollTop = 0; await loadList();
+};
+PF.wireListFoot = () => {
+  const tl = $("#trashLink"); if (tl) tl.onclick = e => { e.stopPropagation(); PF.show("trash", true); };
+  const al = $("#archLink"); if (al) al.onclick = e => { e.stopPropagation(); PF.setArchivedView(true); };
+  const ab = $("#archBack"); if (ab) ab.onclick = e => { e.stopPropagation(); PF.setArchivedView(false); };
+};
+// Swipe a recording left or right on a touch screen, like Gmail. Which way does what is set in
+// Settings → Account (default: right = archive, left = delete).
+PF.swipeCfg = { left: "delete", right: "archive" };
+PF.settings?.().then?.(s => { if (s) PF.swipeCfg = { left: s.swipe_left || "delete", right: s.swipe_right || "archive" }; }).catch?.(() => {});
+(() => {
+  const L = document.getElementById("list"); if (!L) return;
+  const LABEL = { archive: "Archive", unarchive: "Move to library", delete: "Delete" };
+  let s = null;
+  const actionFor = dx => { let a = dx > 0 ? PF.swipeCfg.right : PF.swipeCfg.left;
+    if (a === "archive" && state.archivedView) a = "unarchive"; return a === "none" ? null : a; };
+  const reset = (it, bg) => { it.style.transition = "transform .2s ease"; it.style.transform = "";
+    setTimeout(() => { it.classList.remove("swiping"); it.style.transition = ""; bg?.remove(); }, 210); };
+  L.addEventListener("touchstart", e => {
+    if (state.selecting || e.touches.length > 1) return;
+    const it = e.target.closest(".item"); if (!it) return;
+    s = { it, x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), dx: 0, mode: null, bg: null };
+  }, { passive: true });
+  L.addEventListener("touchmove", e => {
+    if (!s) return;
+    const t = e.touches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (!s.mode) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      s.mode = Math.abs(dx) > Math.abs(dy) * 1.4 ? "h" : "v";
+      if (s.mode === "h") {
+        s.bg = document.createElement("div"); s.bg.className = "swipebg";
+        s.bg.style.top = s.it.offsetTop + "px"; s.bg.style.height = s.it.offsetHeight + "px";
+        L.insertBefore(s.bg, s.it); s.it.classList.add("swiping");
+      }
+    }
+    if (s.mode !== "h") return;
+    e.preventDefault();
+    const a = actionFor(dx), w = s.it.offsetWidth;
+    s.dx = a ? dx : dx * 0.15;  // resist when that direction does nothing
+    s.it.style.transform = `translateX(${s.dx}px)`;
+    const past = Math.abs(s.dx) > w * 0.35;
+    s.bg.className = `swipebg ${a || "none"} ${dx > 0 ? "right" : "left"}${past ? " past" : ""}`;
+    s.bg.innerHTML = a ? `<span>${I[a]}${LABEL[a]}</span>` : "";
+  }, { passive: false });
+  const end = () => {
+    if (!s) return; const { it, bg, dx, mode, t } = s; s = null;
+    if (mode !== "h") return;
+    PF.justSwiped = Date.now();
+    const a = actionFor(dx), w = it.offsetWidth, fast = Math.abs(dx) > 60 && Math.abs(dx) / (Date.now() - t) > 0.6;
+    if (!a || !(Math.abs(dx) > w * 0.35 || fast)) return reset(it, bg);
+    navigator.vibrate?.(10);
+    it.style.transition = "transform .18s ease-out"; it.style.transform = `translateX(${dx > 0 ? w : -w}px)`;
+    setTimeout(() => { const h = it.offsetHeight;
+      for (const el of [it, bg]) { el.style.height = h + "px"; el.style.overflow = "hidden"; el.style.transition = "height .18s ease, margin .18s ease, padding .18s ease"; }
+      requestAnimationFrame(() => { for (const el of [it, bg]) { el.style.height = "0px"; el.style.paddingTop = el.style.paddingBottom = "0px"; el.style.marginTop = el.style.marginBottom = "0px"; } });
+    }, 170);
+    const id = it.dataset.id, title = state.list.find(r => r.id === id)?.title || "recording";
+    setTimeout(() => { a === "delete" ? PF.deleteOne(id, title) : PF.archive([id], a === "archive", title); }, 380);
+  };
+  L.addEventListener("touchend", end); L.addEventListener("touchcancel", () => { if (s?.mode === "h") reset(s.it, s.bg); s = null; });
+})();
+
 /* ---------------- Trash */
 PF.trashView = async () => {
   const T = await api("/api/trash");
@@ -552,7 +643,9 @@ PF.drawBulk = () => {
   const n = PF.selected.size;
   b.innerHTML = `<span class="n">${n ? n + " selected" : "Select recordings"}</span><button class="mini" id="bkAll">${n === state.list.length ? "None" : "All"}</button>
     <span class="menuwrap"><button class="btn" id="bkEx" ${n ? "" : "disabled"}>Export</button></span>
+    <button class="btn ghost" id="bkArc" ${n ? "" : "disabled"}>${state.archivedView ? "Move to library" : "Archive"}</button>
     <button class="btn danger" id="bkDel" ${n ? "" : "disabled"}>Delete</button><button class="mini" id="bkX">Cancel</button>`;
+  $("#bkArc").onclick = async () => { const ids = [...PF.selected]; PF.toggleSelect(false); await PF.archive(ids, !state.archivedView); };
   $("#bkDel").onclick = async e => { const b = e.currentTarget;
     if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = `Delete ${n}?`; return; }
     const ids = [...PF.selected];
@@ -662,7 +755,12 @@ PF.renderSettings = async (me) => {
   const [S, T, P] = await Promise.all([PF.settings(true), PF.templates(true), PF.integs(true)]);
   const anyAI = Object.values(S.ai).some(Boolean);
   const tzs = (Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [S.timezone]);
+  const swOpt = (v) => ["archive", "delete", "none"].map(o => `<option value="${o}" ${v === o ? "selected" : ""}>${{ archive: "Archive", delete: "Delete (to Trash)", none: "Nothing" }[o]}</option>`).join("");
   box.innerHTML = `
+  <section class="sec" data-g="account"><h4>Swipe actions</h4>
+    <p class="help">On a phone or tablet, swipe a recording in the list to archive or delete it, like Gmail. Every swipe can be undone.</p>
+    <div class="grid2"><label class="field"><span>Swipe right</span><select id="swR">${swOpt(S.swipe_right)}</select></label>
+      <label class="field"><span>Swipe left</span><select id="swL">${swOpt(S.swipe_left)}</select></label></div></section>
   <section class="sec" data-g="summaries"><h4>Summaries &amp; automation</h4>
     <p class="help">These run on recordings you make after turning them on, never on your whole history.${anyAI ? "" : " An admin needs to set up AI first."}</p>
     ${sw("sAutoSpk", S.auto_speakers, "Name speakers automatically")}<br>
@@ -696,6 +794,8 @@ PF.renderSettings = async (me) => {
       <label class="field"><span>Instructions</span><textarea id="tInstr" placeholder="## Attendees, ## Decisions, ## Action items as a checklist…"></textarea></label>
       <input type="hidden" id="tId"><div class="err-line" id="tErr"></div><div class="rowbtns"><button class="btn ghost" id="tSave">Save template</button></div></div></section>`;
   const val = id => $("#" + id), saveS = async (body, ok) => { try { await api("/api/settings", jsonOpts("PUT", body)); toast(ok || "Saved"); await PF.settings(true); } catch (err) { toast(err.message); } };
+  for (const [id, k] of [["swR", "swipe_right"], ["swL", "swipe_left"]]) $("#" + id).onchange = async e => {
+    await saveS({ [k]: e.target.value }, "Swipe action saved"); PF.swipeCfg[k === "swipe_right" ? "right" : "left"] = e.target.value; };
   val("sSave1").onclick = () => saveS({ auto_speakers: val("sAutoSpk").checked, auto_template: val("sAutoTpl").value, ...(val("sAutoGem") ? { auto_gemini: val("sAutoGem").checked } : {}) });
   val("sSave2").onclick = () => saveS({ email: val("sEmail").value.trim(), email_summaries: val("sMailSum").checked, email_template: val("sMailTpl").value,
     highlights_enabled: val("sHl").checked, highlights_email: val("sHlMail").checked, highlights_hour: +val("sHlHour").value, timezone: val("sTz").value });

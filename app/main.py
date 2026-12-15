@@ -526,6 +526,8 @@ async def lifespan(_: FastAPI):
     from .trash import init_trash_tables
     init_connector_tables()
     init_trash_tables()
+    from .archive import init_archive_tables
+    init_archive_tables()
     bootstrap()
     build_index()
     from .uploads import resume_pending
@@ -763,12 +765,20 @@ async def api_delete_user(request: Request, uid: int):
 # ---------------------------------------------------------------- recordings api
 @app.get("/api/recordings")
 async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = "",
-                   date_from: str = "", date_to: str = ""):
+                   date_from: str = "", date_to: str = "", archived: int = 0):
     u = require_user(request)
+    from .archive import archived_ids
+    arch = archived_ids(u["id"])
     mine = [e for (uid, _), e in INDEX.items() if uid == u["id"]]
     terms = [t for t in q.lower().split() if t]
     out = []
     for e in mine:
+        is_arch = e["id"] in arch
+        # Like Gmail: archived recordings leave the list but still turn up in searches.
+        if archived and not is_arch:
+            continue
+        if not archived and is_arch and not terms:
+            continue
         if terms and not all(t in e["_search"] for t in terms):
             continue
         if tag and tag not in {t["name"] for t in e["tags"]}:
@@ -778,7 +788,7 @@ async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = 
         day = (e["recording_at"] or "")[:10]
         if (date_from and day < date_from) or (date_to and day > date_to):
             continue
-        out.append(public(e))
+        out.append({**public(e), "archived": is_arch})
     out.sort(key=lambda e: e["recording_at"] or "", reverse=True)
     tags = sorted({t["name"]: t for e in mine for t in e["tags"] if t["name"]}.values(),
                   key=lambda t: t["name"].lower())
@@ -786,6 +796,7 @@ async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = 
     with db() as c:
         in_trash = c.execute("SELECT COUNT(*) FROM tombstones WHERE user_id=? AND purged=0", (u["id"],)).fetchone()[0]
     return {"recordings": out, "tags": tags, "speakers": speakers, "total": len(mine), "trash": in_trash,
+            "archived": len(arch & {e["id"] for e in mine}),
             "gemini_available": bool(GEMINI_API_KEY), "pocket_connected": bool(u["pocket_api_key"])}
 
 
@@ -797,7 +808,9 @@ async def api_detail(request: Request, rec_id: str):
     rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
     read = lambda n: (folder / n).read_text(encoding="utf-8") if (folder / n).exists() else None
     state = get_state(u["id"], rec_id)
-    return {**public(e), "segments": named_segments(rec, folder), "summary_md": read("summary.md"),
+    from .archive import is_archived
+    return {**public(e), "archived": is_archived(u["id"], rec_id),
+            "segments": named_segments(rec, folder), "summary_md": read("summary.md"),
             "gemini_md": read("transcript.gemini.md"), "synced_at": state["synced_at"] if state else None}
 
 
@@ -870,6 +883,7 @@ from . import connector as _connector, delivery as _delivery, features as _featu
 from . import trash as _trash  # noqa: E402
 from . import uploads as _uploads  # noqa: E402
 from . import updates as _updates  # noqa: E402
+from . import archive as _archive  # noqa: E402
 
 app.include_router(_features.router)
 app.include_router(_delivery.router)
@@ -878,6 +892,7 @@ app.include_router(_connector.router)
 app.include_router(_trash.router)
 app.include_router(_uploads.router)
 app.include_router(_updates.router)
+app.include_router(_archive.router)
 app.add_middleware(_connector.MCPGate)  # /mcp → read-only MCP server for Claude
 
 

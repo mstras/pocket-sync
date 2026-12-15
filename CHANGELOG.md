@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.5.4 — 2026-12-15
+
+### Added
+- **Swipe to archive or delete**, like Gmail. On a phone or tablet, swipe a recording in the list right to archive it or left to delete it (to Trash). The colour and icon show what will happen; a short swipe springs back, and every swipe can be undone.
+- **Swipe actions** in Settings → Account: choose Archive, Delete or Nothing for each direction.
+- **Archive.** Archived recordings leave the library list but keep everything, still turn up in search (marked ARCHIVED), and are still used by Ask, Highlights, exports and the Claude connector.
+- **Archived view**, opened from **Archived · N** at the bottom of the list. Swiping right there, or **Move to library**, brings a recording back.
+- **Archive button** on each recording, and **Archive / Move to library** in Select mode.
+- API: `POST /api/recordings/{id}/archive`, `DELETE /api/recordings/{id}/archive`, `POST /api/recordings/archive`, `GET /api/recordings?archived=1`.
+
+### Changed
+- Undoing a delete on a phone keeps you on the list instead of opening the recording.
+- Deleting an archived recording and restoring it from Trash brings it back to the library.
+
 ## v1.5.3 — 2026-12-15
 
 ### Changed

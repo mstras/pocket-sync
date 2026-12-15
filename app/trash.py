@@ -51,6 +51,8 @@ def trash_recording(u: dict, rec_id: str) -> dict:
                   (u["id"], rec_id, e["title"], e.get("recording_at"), e.get("duration") or 0, now(), str(dest), str(src)))
         c.execute("DELETE FROM recordings WHERE user_id=? AND id=?", (u["id"], rec_id))
     INDEX.pop((u["id"], rec_id), None)
+    from .archive import unarchive_quietly
+    unarchive_quietly(u["id"], rec_id)
     log.info("[%s] moved %s to trash", u["username"], rec_id)
     return {"id": rec_id, "title": e["title"]}
 
