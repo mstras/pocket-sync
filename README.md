@@ -186,7 +186,7 @@ iOS doesn't let web apps appear in the share sheet, so a Shortcut does the uploa
 1. On your iPhone, open Pocket Library (for example `https://pocket.example.com/#settings/phone`), go to **Settings → Share from your phone** and tap **Set up on this iPhone**. It makes your personal Shortcut URL, copies it, and opens the Shortcut.
 2. On the **Add Shortcut** screen, tap the box, choose **Paste**, and tap **Add Shortcut**.
 
-That's it. The Shortcut link is the same for everyone and contains no address or token; your own URL is what you paste. (The button appears once the server knows the Shortcut link: built in, or set with `IOS_SHORTCUT_URL`.)
+That's it. The [Shortcut](https://www.icloud.com/shortcuts/a5d4d41806b94f86ab544872dd48f1e6) is the same for everyone and contains no address or token; your own URL is what you paste. Prefer to add it by hand? Open that link on your iPhone, paste your Shortcut URL from Settings → Share from your phone (**Create upload token**), and tap **Add Shortcut**.
 
 #### Option B: build it yourself (about 2 minutes)
 
@@ -212,7 +212,7 @@ The recording appears in your library straight away with a **Transcribing…** b
 
 #### Publishing your own Shortcut link (for the person who runs the server)
 
-To make your own one-tap link (or replace the built-in one with `IOS_SHORTCUT_URL`):
+Pocket Library has the shared Shortcut built in. To use your own instead, make it like this and set its link as `IOS_SHORTCUT_URL`:
 
 1. In **Shortcuts**, tap **+** and name it **Send to Pocket Library**. Tap **ⓘ**, turn on **Show in Share Sheet**, then tap the **Receive … input** line and choose only **Files** and **Media**.
 2. Add **Text** and type `paste-your-url-here`.

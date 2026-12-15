@@ -45,7 +45,7 @@ def _hash(tok: str) -> str:
 
 # The shared "Send to Pocket Library" Shortcut (an iCloud link; it asks for the person's Shortcut URL when added).
 # IOS_SHORTCUT_URL in .env overrides it.
-IOS_SHORTCUT_URL = ""
+IOS_SHORTCUT_URL = "https://www.icloud.com/shortcuts/a5d4d41806b94f86ab544872dd48f1e6"
 
 
 def token_user(token: str | None, scope: str = "connector") -> dict | None:
