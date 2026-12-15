@@ -448,6 +448,9 @@ PF.renderShare = async (fresh) => {
       <li>Tap <b>⋮ → Add to Home screen → Install</b>.</li>
       <li>In your recorder, Files or WhatsApp, tap <b>Share</b> on an audio file and choose <b>Pocket Library</b>. It opens on the new recording while it's transcribed.</li></ol>
     <h5 class="sub">iPhone</h5>
+    ${T.ios_shortcut_url ? `<p class="help">Create an upload token below, then on your iPhone tap <b>Get the Shortcut</b> and <b>Add Shortcut</b>. It asks for your address (<code>${esc(T.server_url)}</code>) and your token.</p>
+      <div class="rowbtns"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(T.ios_shortcut_url)}" target="_blank" rel="noopener">Get the Shortcut</a></div>
+      <p class="help">Or build it yourself:</p>` : ""}
     ${fresh ? `<div class="newsum"><b style="font-size:14px">Your upload token. Copy it now; it won't be shown again.</b>
       <div class="copy" style="margin-top:8px"><code>${esc(fresh)}</code><button data-copy="${esc(fresh)}">Copy</button></div></div>` : ""}
     <div class="field"><span>Upload URL</span><div class="copy"><code>${esc(T.upload_url)}</code><button data-copy="${esc(T.upload_url)}">Copy</button></div></div>
@@ -457,6 +460,7 @@ PF.renderShare = async (fresh) => {
       <li>Add the action <b>Get Contents of URL</b>. Paste the upload URL, set <b>Method</b> to <b>POST</b>, add a header <code>Authorization</code> = <code>Bearer</code>, a space, and your token. Set <b>Request Body</b> to <b>Form</b>, add a <b>File</b> field named <code>file</code> and choose <b>Shortcut Input</b>.</li>
       <li>Optional: add <b>Get Dictionary Value</b> for <code>message</code>, then <b>Show Notification</b> with it.</li>
       <li>In Voice Memos, Files or WhatsApp, tap <b>Share</b> on a recording and choose <b>Send to Pocket Library</b>.</li></ol>
+    <p class="help"><a href="https://github.com/mstras/pocket-sync#send-recordings-from-your-phone" target="_blank" rel="noopener">Step-by-step guide</a>, including Android without Chrome.</p>
     <p class="help">Upload tokens can only add recordings: they can't read your library. You can also upload from this page with the ${UPLOAD_ICON.replace("<svg", '<svg style="width:14px;height:14px;vertical-align:-2px"')} button, or drag audio files onto it.</p>
     <ul class="users">${mine.map(t => `<li><span class="av">${UPLOAD_ICON}</span><span class="nm"><b>${esc(t.name)} <span class="badge">…${esc(t.hint)}</span></b>
       <small>Created ${esc(ago(t.created_at))} · ${t.last_used ? "last used " + esc(ago(t.last_used)) : "never used"}</small></span>

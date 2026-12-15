@@ -10,7 +10,7 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 
 ## What's new in 1.5.0
 
-- **Send recordings from your phone.** Share any audio file (Voice Memos, WhatsApp voice notes, other recorders) to Pocket Library from the iPhone or Android share sheet, or upload it on the web. It's transcribed with Gemini automatically and then works like any other recording. See [Send recordings from your phone](#send-recordings-from-your-phone).
+- **Send recordings from your phone.** Share any audio file (Voice Memos, WhatsApp voice notes, other recorders) to Pocket Library from the iPhone or Android share sheet, or upload it on the web. It's transcribed with Gemini automatically and then works like any other recording. See [Send recordings from your phone](#send-recordings-from-your-phone) for step-by-step guides for iPhone and Android.
 
 ## What's new in 1.4.0
 
@@ -143,32 +143,6 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 - **Export:** PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON or the original audio, with or without the transcript.
 - **Send:** one task per action item (Todoist, Google Tasks, Linear, Asana, ClickUp), or one page per recording with the summary and a checklist (Notion, Google Keep).
 
-### Send recordings from your phone
-
-Any audio file can be added to your library, not just Pocket recordings: voice memos, WhatsApp voice notes, calls from another recorder. Uploads are transcribed with **Gemini** automatically (two or more speakers are told apart), then get everything else: summaries, Ask, speaker names, action items, exports, your automations and the Claude connector. They're tagged **Uploaded** and stay on your server; they aren't added to your Pocket account.
-
-Your phone needs to reach Pocket Library over **https** (through your reverse proxy).
-
-**Android** (Chrome): open Pocket Library and sign in, then **⋮ → Add to Home screen → Install**. **Pocket Library** now appears when you tap **Share** on an audio file.
-
-**iPhone:** iOS doesn't let web apps appear in the share sheet, so you make a two-minute Shortcut. Settings → **Share from your phone** has the steps, the upload URL and a button to create an **upload token**:
-
-1. In **Shortcuts**, tap **+** and name it **Send to Pocket Library**. Under **ⓘ**, turn on **Show in Share Sheet** and accept **Media** and **Files**.
-2. Add **Get Contents of URL** with your upload URL (`https://pocket.example.com/api/upload`), **Method** POST, header `Authorization: Bearer psk_…`, **Request Body** Form, and a **File** field named `file` set to **Shortcut Input**.
-3. Optional: **Get Dictionary Value** `message` → **Show Notification**.
-
-Upload tokens can only add recordings; they can't read anything. Connector tokens for Claude can't upload.
-
-**On the web:** the upload button next to sync, or drag audio files onto the page.
-
-**How transcription works**
-- Only recordings **without a transcript** are transcribed. Pocket recordings already have Pocket's transcript and are never sent; the separate "Gemini transcript" option for them is unchanged.
-- If Gemini is busy, it retries and uses your fallback models. If it still fails, the recording shows **Not transcribed yet** with **Try again**.
-- Uploads waiting to be transcribed when the server restarts are picked up again.
-- Sharing the same file twice keeps the first copy.
-- Generic file names like "New Recording 14" or "AUD-20261214-WA0003" get a title written by AI from the transcript; meaningful names are kept.
-- Supported: m4a, mp3, wav, ogg, opus, flac, aac, webm, aiff. Maximum size is 500 MB (`UPLOAD_MAX_MB`).
-
 ### Deleting recordings
 
 - **Delete** a recording with the trash icon on its page, or pick several in **Select** mode and press **Delete**. A message with **Undo** appears for a few seconds.
@@ -176,6 +150,117 @@ Upload tokens can only add recordings; they can't read anything. Connector token
 - **Only this server is affected.** Pocket's API has no way to delete recordings, so the recording stays in your Pocket account. Pocket Library remembers what you deleted and won't download it again, even on a full sync.
 - Changed your mind after deleting for good? It's listed under **Deleted for good** in Trash; **Sync again from Pocket** downloads it again.
 - Restoring brings back everything: summaries, speaker names, action items and infographics. Deleting for good also removes that recording's chats.
+
+## Send recordings from your phone
+
+Any audio file can be added to your library, not just Pocket recordings: voice memos, WhatsApp voice notes, calls from another recorder app. Uploads are transcribed with **Gemini** automatically, with speakers told apart, and then get everything a Pocket recording gets: summaries, Ask, speaker names, action items, exports, your automations and the Claude connector. They're tagged **Uploaded** and stay on your server; they aren't added to your Pocket account.
+
+| | How it appears in the share sheet | Signs in with |
+|---|---|---|
+| **iPhone / iPad** | **Send to Pocket Library** (a Shortcut) | An upload token |
+| **Android** | **Pocket Library** (the installed web app) | Your normal sign-in |
+| **Android, other browsers** | Your own name (the HTTP Shortcuts app) | An upload token |
+| **Computer** | The upload button next to sync, or drag and drop | Your normal sign-in |
+
+### Before you start
+
+- **https:** your phone must reach Pocket Library over https, through your reverse proxy (for example `https://pocket.example.com`). Phones refuse to install web apps or send files to plain http addresses.
+- **Gemini:** an admin must set `GEMINI_API_KEY`. Ollama can't transcribe audio.
+- **Upload token (iPhone and HTTP Shortcuts only):** in Pocket Library, open **Settings → Share from your phone** and tap **Create upload token**. Copy it right away; it starts with `psk_` and is only shown once. Upload tokens can add recordings but can't read anything. Revoke one there if a phone is lost.
+
+### iPhone and iPad: the Shortcut
+
+iOS doesn't let web apps appear in the share sheet, so a Shortcut does the upload.
+
+#### Option A: add the ready-made Shortcut
+
+1. Open the Shortcut link on your iPhone and tap **Add Shortcut**. You'll find it in Pocket Library under **Settings → Share from your phone → Get the Shortcut**, or ask whoever runs your server (see [Publishing your own Shortcut link](#publishing-your-own-shortcut-link-for-the-person-who-runs-the-server)). No link yet? Use Option B.
+2. It asks two questions:
+   - **Your Pocket Library address:** for example `https://pocket.example.com` (no `/` at the end).
+   - **Your upload token:** paste the `psk_…` token from Settings.
+3. Done. Skip to [Using it](#using-it).
+
+The link doesn't contain anyone's address or token; each person enters their own when adding it.
+
+#### Option B: build it yourself (about 3 minutes)
+
+1. Open the **Shortcuts** app, tap **+**, and name the shortcut **Send to Pocket Library**.
+2. Tap **ⓘ** (bottom of the screen) and turn on **Show in Share Sheet**. Back in the editor, tap the **Receive … input from Share Sheet** line at the top and choose only **Media** and **Files**. Set **If there's no input** to **Ask For Files**, so you can also run it from the Shortcuts app.
+3. Add these actions in order (search for each name):
+
+   | # | Action | Set it to |
+   |---|---|---|
+   | 1 | **Text** | `https://pocket.example.com` (your address, no `/` at the end) |
+   | 2 | **Set Variable** | Name: `Server`, Input: *Text* |
+   | 3 | **Text** | your upload token, `psk_…` |
+   | 4 | **Set Variable** | Name: `Token`, Input: *Text* |
+   | 5 | **Get Contents of URL** | URL: the `Server` variable followed by `/api/upload`. Tap **Show More**: **Method** `POST`. **Headers:** add `Authorization` = `Bearer ` (with a space) followed by the `Token` variable. **Request Body:** `Form`; add a field, choose type **File**, key `file`, value **Shortcut Input**. |
+   | 6 | **Get Dictionary Value** | Get **Value** for key `message` in *Contents of URL* |
+   | 7 | **Show Notification** | *Dictionary Value* |
+
+4. Tap **Done**.
+
+Steps 6 and 7 are optional: they show “Uploaded … It'll be transcribed in a minute or two.” after each upload.
+
+#### Using it
+
+In **Voice Memos**, select a recording, tap **⋯ → Share** (or the share icon) and choose **Send to Pocket Library**. The same works from **Files**, **WhatsApp** (press and hold a voice note → **Forward → Share**) and most recorder apps. The first time, iOS asks to allow the Shortcut to connect to your server: choose **Always Allow**.
+
+The recording appears in your library straight away with a **Transcribing…** banner.
+
+#### Publishing your own Shortcut link (for the person who runs the server)
+
+To give your household a one-tap link like Option A:
+
+1. Build the Shortcut as in Option B, using any placeholder address and token.
+2. Open it, tap **ⓘ** and the **Setup** tab, then **Add Question** twice: one for the first **Text** action (“Your Pocket Library address”) and one for the second (“Your upload token”). Clear the placeholder values.
+3. Tap the share icon → **Copy iCloud Link**, and send that link. Each person is asked for their own address and token when they add it. Admins can also put the link in `.env` as `IOS_SHORTCUT_URL`; Settings → Share from your phone then shows a **Get the Shortcut** button.
+
+### Android: install the app
+
+1. On your phone, open your Pocket Library address in **Chrome** and sign in.
+2. Tap **⋮ → Add to Home screen → Install** (on some phones it says **Install app**).
+3. In your recorder, **Files**, **Google Recorder** or **WhatsApp** (press and hold a voice note → **Share**), tap **Share** and choose **Pocket Library**.
+
+It opens on the new recording while it's transcribed. It uses your normal sign-in, so no token is needed. If you're signed out, it asks you to sign in and share again.
+
+Not seeing **Pocket Library** in the share sheet? Check that you opened it over **https**, that you installed it (not just added a bookmark), and that you've opened the installed app once. Uninstalling and installing again refreshes it after an upgrade.
+
+### Android: HTTP Shortcuts (Firefox, Samsung Internet, or no install)
+
+If you'd rather not install the web app, the free, open-source **HTTP Shortcuts** app (Google Play or F-Droid) can do the same job with an upload token:
+
+1. Create a new **Regular Shortcut** named **Pocket Library**.
+2. **Basic Request Settings:** method **POST**, URL `https://pocket.example.com/api/upload`.
+3. **Request Headers:** add `Authorization` with the value `Bearer psk_…` (your upload token).
+4. **Request Body / Parameters:** choose **Form Data (multipart)** and add a **File** parameter with the key `file`.
+5. **Trigger & Execution Settings:** turn on receiving files shared from other apps.
+6. **Response Handling:** show the response as a message (optional).
+
+Then choose **Pocket Library** from the share sheet as above.
+
+### On a computer
+
+Use the upload button (↑) next to the sync button, or drag audio files onto the page.
+
+### How transcription works
+
+- Only recordings **without a transcript** are transcribed. Pocket recordings already have Pocket's transcript and are never sent; the separate "Gemini transcript" option for them is unchanged.
+- If Gemini is busy, it retries and uses your fallback models. If it still fails, the recording shows **Not transcribed yet** with **Try again**.
+- Uploads waiting to be transcribed when the server restarts are picked up again.
+- Sharing the same file twice keeps the first copy.
+- Generic file names like "New Recording 14" or "AUD-20261214-WA0003" get a title written by AI from the transcript; meaningful names are kept.
+- Supported: m4a, mp3, wav, ogg, opus, flac, aac, webm, aiff. Maximum size is 500 MB (`UPLOAD_MAX_MB`).
+
+### Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| Shortcut: “This token can't upload” | You pasted a Claude connector token. Create an **upload** token in Settings → Share from your phone. |
+| Shortcut: “Could not connect to the server” | Check the address works in Safari on the phone and starts with `https://`. |
+| “Unsupported file type” | The app shared something that isn't audio, or an unusual format. Export or convert it to m4a or mp3. |
+| “File is larger than 500 MB” | Raise `UPLOAD_MAX_MB`, and check your reverse proxy's upload limit too (nginx `client_max_body_size`). |
+| Stuck on **Not transcribed yet** | Check `GEMINI_API_KEY` is set and tap **Try again**. The error message says what went wrong. |
 
 ## Setting up AI, email and apps
 

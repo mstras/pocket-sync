@@ -13,6 +13,7 @@
 - Generic file names ("New Recording 14", WhatsApp voice notes) get an AI-written title from the transcript.
 - The same file shared twice is kept once.
 - **Upload tokens**: can only add recordings. Claude connector tokens can't upload, and upload tokens can't read the library.
+- **Step-by-step phone guides** in the README: the iPhone Shortcut (ready-made link or build it yourself), Android install, Android with HTTP Shortcuts, and troubleshooting. Admins can set `IOS_SHORTCUT_URL` to show a **Get the Shortcut** button in Settings.
 - API: `POST /api/upload`, `POST /share-target`, `POST /api/recordings/{id}/transcribe`. New `.env` setting: `UPLOAD_MAX_MB` (default 500).
 
 ### Changed

@@ -81,7 +81,9 @@ async def api_tokens(request: Request):
                          "FROM api_tokens WHERE user_id=? ORDER BY id DESC",
                          (u["id"],)).fetchall()
     root = mcp_url(request)[:-4]
-    return {"tokens": [dict(r) for r in rows], "mcp_url": mcp_url(request), "upload_url": f"{root}/api/upload"}
+    import os
+    return {"tokens": [dict(r) for r in rows], "mcp_url": mcp_url(request), "upload_url": f"{root}/api/upload",
+            "server_url": root, "ios_shortcut_url": os.getenv("IOS_SHORTCUT_URL", "").strip()}
 
 
 @router.post("/api/tokens")
