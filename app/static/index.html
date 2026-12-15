@@ -323,7 +323,7 @@ async function openRec(id, push, keepTab){
   const d = await api("/api/recordings/"+encodeURIComponent(id));
   const same = state.cur?.id === id;
   state.cur = d; if (!(keepTab && same)) state.tab = d.has_summary || d.segments.length ? "summary" : "transcript";
-  if (push) history.pushState({id}, "", "#"+id);
+  if (push) history.pushState({id, pushed:true}, "", "#"+id);
   const src = d.has_audio ? `/api/recordings/${encodeURIComponent(id)}/audio` : "";
   if ((audio.getAttribute("src") || "") !== src) audio.src = src;  // don't restart playback on a refresh
   renderDetail(); renderList(); $("#app").classList.add("detail");
@@ -362,7 +362,7 @@ function renderDetail(){
       <div class="body" id="body"></div>
     </div>`;
   renderTab(colors);
-  $("#back").onclick = () => history.back();
+  $("#back").onclick = () => PF.goBack();
   if ($("#resync")) $("#resync").onclick = async e => { const s=e.currentTarget.querySelector("svg"); s.classList.add("spin");
     try { await api(`/api/recordings/${encodeURIComponent(d.id)}/sync`,{method:"POST"}); toast("Re-synced from Pocket"); await openRec(d.id,false); loadList(); }
     catch(err){ toast(err.message) } finally { s.classList.remove("spin") } };
@@ -464,7 +464,7 @@ function route(initial){
   const [v, arg] = h.split("/");
   if (v==="ask" || v==="highlights" || v==="trash") { PF.show(v, false, arg); return true; }
   if (h) { PF.view="library"; openRec(h,false); return true; }
-  if (!initial) { PF.show("library", false); $("#app").classList.remove("detail"); audio.pause(); }
+  if (!initial) { if (PF.phone()) audio.pause(); PF.show("library", false); }
   return false;
 }
 addEventListener("popstate", () => route(false));

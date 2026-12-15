@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.5.1 — 2026-12-15
+
+### Fixed
+- **Back to Library on phones.** In the installed app (and in a phone browser), going back from a recording to the library now works. It used to bounce straight back to the recording.
+- **‹ Library when there's no earlier page.** When the app opens directly on a recording (from the share sheet or a link), ‹ Library, and the same button in Ask, Highlights and Trash, now goes to the library instead of doing nothing.
+
 ## v1.5.0 — 2026-12-14
 
 ### Added

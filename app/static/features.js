@@ -118,21 +118,31 @@ PF.initNav = () => {
   const bulk = document.createElement("div"); bulk.className = "bulkbar"; bulk.id = "bulkbar";
   document.querySelector(".side").appendChild(bulk);
 };
+PF.phone = () => matchMedia("(max-width:820px)").matches;
+// Back to the library. Uses the browser's history when we put an entry there; when the app was opened
+// straight on a recording (share sheet, link, installed app) there's nothing to go back to, so go directly.
+PF.goBack = () => {
+  if (history.state && history.state.pushed) { history.back(); return; }
+  history.replaceState({}, "", location.pathname);
+  if (PF.phone()) audio.pause();
+  PF.show("library", false);
+};
 PF.show = (v, push, arg) => {
   PF.view = v;
   document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v));
   if (v === "library") {
     if (push) history.pushState({}, "", location.pathname);
+    if (PF.phone()) { $("#app").classList.remove("detail"); renderList(); return; }  // phone: just show the list
     if (state.cur) { openRec(state.cur.id, false); } else { $("#main").innerHTML = `<div class="placeholder"><div><div class="big">Pick a recording</div>Audio, transcript and summary are all stored on this server.</div></div>`; $("#app").classList.remove("detail"); }
     return;
   }
   audio.pause();
-  if (push) history.pushState({ v }, "", "#" + v + (arg ? "/" + arg : ""));
+  if (push) history.pushState({ v, pushed: true }, "", "#" + v + (arg ? "/" + arg : ""));
   $("#app").classList.add("detail");
   if (v === "ask") PF.askView(arg); else if (v === "trash") PF.trashView(); else PF.highlightsView(arg);
 };
 const backBtn = `<button class="back" data-back><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>Library</button>`;
-function wireBack(root) { root.querySelectorAll("[data-back]").forEach(b => b.onclick = () => PF.show("library", true)); }
+function wireBack(root) { root.querySelectorAll("[data-back]").forEach(b => b.onclick = () => PF.goBack()); }
 
 /* ---------------- recording header extras: Export + Send */
 PF.decorateDetail = async (d) => {
