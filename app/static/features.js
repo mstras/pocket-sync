@@ -461,15 +461,15 @@ PF.renderShare = async (fresh) => {
     ${T.ios_shortcut_url ? `<p class="help">Create an upload token below, then on your iPhone tap <b>Get the Shortcut</b> and <b>Add Shortcut</b>. It asks for your address (<code>${esc(T.server_url)}</code>) and your token.</p>
       <div class="rowbtns"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(T.ios_shortcut_url)}" target="_blank" rel="noopener">Get the Shortcut</a></div>
       <p class="help">Or build it yourself:</p>` : ""}
-    ${fresh ? `<div class="newsum"><b style="font-size:14px">Your upload token. Copy it now; it won't be shown again.</b>
-      <div class="copy" style="margin-top:8px"><code>${esc(fresh)}</code><button data-copy="${esc(fresh)}">Copy</button></div></div>` : ""}
-    <div class="field"><span>Upload URL</span><div class="copy"><code>${esc(T.upload_url)}</code><button data-copy="${esc(T.upload_url)}">Copy</button></div></div>
+    ${fresh ? `<div class="newsum"><b style="font-size:14px">Your Shortcut URL. Copy it now; it includes your new token and won't be shown again.</b>
+      <div class="copy" style="margin-top:8px"><code>${esc(T.upload_url)}?token=${esc(fresh)}</code><button data-copy="${esc(T.upload_url + "?token=" + fresh)}">Copy</button></div></div>` : ""}
     <ol class="steps">
-      <li>Create an upload token below and copy it.</li>
-      <li>In the <b>Shortcuts</b> app, tap <b>+</b>, name it <b>Send to Pocket Library</b>, then tap the <b>ⓘ</b> button and turn on <b>Show in Share Sheet</b>. Set it to receive <b>Media</b> and <b>Files</b>.</li>
-      <li>Add the action <b>Get Contents of URL</b>. Paste the upload URL, set <b>Method</b> to <b>POST</b>, add a header <code>Authorization</code> = <code>Bearer</code>, a space, and your token. Set <b>Request Body</b> to <b>Form</b>, add a <b>File</b> field named <code>file</code> and choose <b>Shortcut Input</b>.</li>
-      <li>Optional: add <b>Get Dictionary Value</b> for <code>message</code>, then <b>Show Notification</b> with it.</li>
+      <li>Tap <b>Create upload token</b> below and copy the <b>Shortcut URL</b> it shows.</li>
+      <li>In the <b>Shortcuts</b> app, tap <b>+</b> and name it <b>Send to Pocket Library</b>. Tap <b>ⓘ</b>, turn on <b>Show in Share Sheet</b>, and set it to receive <b>Media</b> and <b>Files</b>.</li>
+      <li>Add the action <b>Get Contents of URL</b> and paste the Shortcut URL. Tap <b>Show More</b>: <b>Method</b> <code>POST</code>, <b>Request Body</b> <code>Form</code>, then <b>Add new field → File</b> with key <code>file</code> and value <b>Shortcut Input</b>.</li>
+      <li>Optional: add <b>Show Result</b> to see “Uploaded …” after each share.</li>
       <li>In Voice Memos, Files or WhatsApp, tap <b>Share</b> on a recording and choose <b>Send to Pocket Library</b>.</li></ol>
+    <p class="help">Getting “connection lost”? If a proxy such as Pangolin, Authelia or Cloudflare Access asks you to sign in before Pocket Library, the Shortcut can't get past it. Let <code>/api/upload</code> through without that sign-in (Pocket Library checks the token itself).</p>
     <p class="help"><a href="https://github.com/mstras/pocket-sync#send-recordings-from-your-phone" target="_blank" rel="noopener">Step-by-step guide</a>, including Android without Chrome.</p>
     <p class="help">Upload tokens can only add recordings: they can't read your library. You can also upload from this page with the ${UPLOAD_ICON.replace("<svg", '<svg style="width:14px;height:14px;vertical-align:-2px"')} button, or drag audio files onto it.</p>
     <ul class="users">${mine.map(t => `<li><span class="av">${UPLOAD_ICON}</span><span class="nm"><b>${esc(t.name)} <span class="badge">…${esc(t.hint)}</span></b>

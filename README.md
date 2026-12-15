@@ -174,33 +174,27 @@ iOS doesn't let web apps appear in the share sheet, so a Shortcut does the uploa
 
 #### Option A: add the ready-made Shortcut
 
-1. Open the Shortcut link on your iPhone and tap **Add Shortcut**. You'll find it in Pocket Library under **Settings → Share from your phone → Get the Shortcut**, or ask whoever runs your server (see [Publishing your own Shortcut link](#publishing-your-own-shortcut-link-for-the-person-who-runs-the-server)). No link yet? Use Option B.
-2. It asks two questions:
-   - **Your Pocket Library address:** for example `https://pocket.example.com` (no `/` at the end).
-   - **Your upload token:** paste the `psk_…` token from Settings.
-3. Done. Skip to [Using it](#using-it).
+1. In Pocket Library, open **Settings → Share from your phone**, tap **Create upload token**, and copy the **Shortcut URL** it shows (`https://pocket.example.com/api/upload?token=psk_…`).
+2. On your iPhone, open the Shortcut link and tap **Add Shortcut**. You'll find the link under **Settings → Share from your phone → Get the Shortcut**, or ask whoever runs your server (see [Publishing your own Shortcut link](#publishing-your-own-shortcut-link-for-the-person-who-runs-the-server)). No link yet? Use Option B.
+3. When it asks for your **Shortcut URL**, paste it. Done.
 
-The link doesn't contain anyone's address or token; each person enters their own when adding it.
+The link doesn't contain anyone's address or token; each person pastes their own.
 
-#### Option B: build it yourself (about 3 minutes)
+#### Option B: build it yourself (about 2 minutes)
 
-1. Open the **Shortcuts** app, tap **+**, and name the shortcut **Send to Pocket Library**.
-2. Tap **ⓘ** (bottom of the screen) and turn on **Show in Share Sheet**. Back in the editor, tap the **Receive … input from Share Sheet** line at the top and choose only **Media** and **Files**. Set **If there's no input** to **Ask For Files**, so you can also run it from the Shortcuts app.
-3. Add these actions in order (search for each name):
+1. In Pocket Library, open **Settings → Share from your phone**, tap **Create upload token**, and copy the **Shortcut URL**. It's shown once and includes your token.
+2. Open the **Shortcuts** app, tap **+**, and name the shortcut **Send to Pocket Library**.
+3. Tap **ⓘ** and turn on **Show in Share Sheet**. Back in the editor, tap the **Receive … input from Share Sheet** line at the top and choose only **Media** and **Files**.
+4. Add these actions (search for each name):
 
    | # | Action | Set it to |
    |---|---|---|
-   | 1 | **Text** | `https://pocket.example.com` (your address, no `/` at the end) |
-   | 2 | **Set Variable** | Name: `Server`, Input: *Text* |
-   | 3 | **Text** | your upload token, `psk_…` |
-   | 4 | **Set Variable** | Name: `Token`, Input: *Text* |
-   | 5 | **Get Contents of URL** | URL: the `Server` variable followed by `/api/upload`. Tap **Show More**: **Method** `POST`. **Headers:** add `Authorization` = `Bearer ` (with a space) followed by the `Token` variable. **Request Body:** `Form`; add a field, choose type **File**, key `file`, value **Shortcut Input**. |
-   | 6 | **Get Dictionary Value** | Get **Value** for key `message` in *Contents of URL* |
-   | 7 | **Show Notification** | *Dictionary Value* |
+   | 1 | **Get Contents of URL** | Paste your Shortcut URL. Tap **Show More**: **Method** `POST`, **Request Body** `Form`, then **Add new field → File** with key `file` and value **Shortcut Input**. |
+   | 2 | **Show Result** (optional) | *Contents of URL*. Shows “Uploaded …” after each share. |
 
-4. Tap **Done**.
+5. Tap **Done**.
 
-Steps 6 and 7 are optional: they show “Uploaded … It'll be transcribed in a minute or two.” after each upload.
+Prefer to keep the token out of the URL? Use the plain upload URL (`https://pocket.example.com/api/upload`) and add a header `Authorization` with the value `Bearer psk_…` instead. Tokens in URLs are hidden from Pocket Library's own logs either way.
 
 #### Using it
 
@@ -212,9 +206,21 @@ The recording appears in your library straight away with a **Transcribing…** b
 
 To give your household a one-tap link like Option A:
 
-1. Build the Shortcut as in Option B, using any placeholder address and token.
-2. Open it, tap **ⓘ** and the **Setup** tab, then **Add Question** twice: one for the first **Text** action (“Your Pocket Library address”) and one for the second (“Your upload token”). Clear the placeholder values.
-3. Tap the share icon → **Copy iCloud Link**, and send that link. Each person is asked for their own address and token when they add it. Admins can also put the link in `.env` as `IOS_SHORTCUT_URL`; Settings → Share from your phone then shows a **Get the Shortcut** button.
+1. Build the Shortcut as in Option B, but before **Get Contents of URL** add a **Text** action containing any placeholder URL, and use that **Text** as the URL in **Get Contents of URL**.
+2. Tap **ⓘ** and the **Setup** tab (it may be called **Import Questions**), tap **Add Question**, pick the **Text** action, and ask “Your Shortcut URL from Pocket Library Settings”. Clear the placeholder.
+3. Tap the share icon → **Copy iCloud Link**, and send that link. Each person is asked for their own Shortcut URL when they add it. Admins can also put the link in `.env` as `IOS_SHORTCUT_URL`; Settings → Share from your phone then shows a **Get the Shortcut** button.
+
+#### Behind Pangolin, Authelia or Cloudflare Access?
+
+If your proxy asks you to sign in before you reach Pocket Library, the Shortcut can't get past that sign-in, and iOS shows **“connection lost”**. Let these paths through without the proxy's sign-in; Pocket Library checks its own tokens on them:
+
+| Path | Used by |
+|---|---|
+| `/api/upload` | iPhone Shortcut, HTTP Shortcuts |
+| `/mcp` | Claude connector |
+| `/webhook` | Pocket's webhook |
+
+In **Pangolin**: open the resource → **Rules**, turn rules on, and add a rule with action **Bypass Auth**, match **Path**, value `/api/upload` (and the same for the others you use).
 
 ### Android: install the app
 
@@ -257,6 +263,7 @@ Use the upload button (↑) next to the sync button, or drag audio files onto th
 | What you see | What to do |
 |---|---|
 | Shortcut: “This token can't upload” | You pasted a Claude connector token. Create an **upload** token in Settings → Share from your phone. |
+| Shortcut: “Connection lost” | A proxy sign-in (Pangolin, Authelia, Cloudflare Access) is blocking it. See [Behind Pangolin, Authelia or Cloudflare Access?](#behind-pangolin-authelia-or-cloudflare-access). Also check the proxy's upload size limit. |
 | Shortcut: “Could not connect to the server” | Check the address works in Safari on the phone and starts with `https://`. |
 | “Unsupported file type” | The app shared something that isn't audio, or an unusual format. Export or convert it to m4a or mp3. |
 | “File is larger than 500 MB” | Raise `UPLOAD_MAX_MB`, and check your reverse proxy's upload limit too (nginx `client_max_body_size`). |

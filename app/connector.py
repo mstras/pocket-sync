@@ -99,7 +99,8 @@ async def api_token_create(request: Request):
                   (u["id"], name, _hash(tok), tok[-4:], datetime.now(timezone.utc).isoformat(), scope))
     log.info("[%s] created %s token %r", u["username"], scope, name)
     return {"token": tok, "name": name, "scope": scope, "mcp_url": mcp_url(request),
-            "upload_url": mcp_url(request)[:-4] + "/api/upload"}
+            "upload_url": mcp_url(request)[:-4] + "/api/upload",
+            "upload_url_with_token": mcp_url(request)[:-4] + "/api/upload?token=" + tok}
 
 
 @router.delete("/api/tokens/{tid}")

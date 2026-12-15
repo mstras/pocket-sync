@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -28,6 +29,18 @@ from .main import (GEMINI_API_KEY, INDEX, current_user, db, entry_or_404, get_us
 from .render import folder_for, gemini_transcribe_sync, render_transcript, write_text
 
 router = APIRouter()
+
+
+class _HideTokens(logging.Filter):
+    """Keep ?token=psk_… out of the access log."""
+    def filter(self, record):
+        if isinstance(record.args, tuple):
+            record.args = tuple(re.sub(r"token=psk_[\w-]+", "token=***", a) if isinstance(a, str) else a
+                                for a in record.args)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_HideTokens())
 
 UPLOAD_MAX_MB = int(os.getenv("UPLOAD_MAX_MB", "500"))
 PREFIX = "upl_"
@@ -55,7 +68,9 @@ def now() -> str:
 def upload_user(request: Request) -> dict:
     """Session (the web app / Android share target) or an upload token (iPhone Shortcut)."""
     from .connector import bearer, token_user
-    tok = bearer(request.headers)
+    # Header (Authorization: Bearer psk_…) or ?token=psk_… in the URL, so a Shortcut is one URL to paste.
+    raw = (request.headers.get("authorization") or "").strip()
+    tok = bearer(request.headers) or (raw if raw.startswith("psk_") else None) or request.query_params.get("token")
     if tok:
         u = token_user(tok, scope="upload")
         if not u:
@@ -215,9 +230,27 @@ def resume_pending():
             spawn(transcribe(uid, rec_id))
 
 # ---------------------------------------------------------------- endpoints
+async def drain(request: Request):
+    """Read and discard the body before answering with an error. Otherwise the phone is still sending the file
+    when the server replies and closes the connection, and iOS shows "connection lost" instead of the reason."""
+    limit, n = (UPLOAD_MAX_MB + 1) * 1024 * 1024, 0
+    try:
+        async for chunk in request.stream():
+            n += len(chunk)
+            if n > limit:
+                break
+    except Exception:
+        pass
+
+
 @router.post("/api/upload")
 async def api_upload(request: Request):
-    u = upload_user(request)
+    try:
+        u = upload_user(request)
+    except HTTPException as ex:
+        log.info("upload refused from %s: %s", request.client.host if request.client else "?", ex.detail)
+        await drain(request)
+        raise
     return await save_upload(u, await request.form(), request)
 
 

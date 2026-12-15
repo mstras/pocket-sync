@@ -3,6 +3,9 @@
 ## v1.5.1 — 2026-12-15
 
 ### Fixed
+- **iPhone Shortcut: “connection lost”.** When an upload is refused (wrong token, or no token), Pocket Library now reads the whole file before answering, so the Shortcut shows the reason instead of “connection lost”.
+- **Simpler Shortcut.** Creating an upload token now gives a **Shortcut URL** with the token in it, so the Shortcut is one action: paste the URL. The `Authorization: Bearer` header still works, and a header without `Bearer ` is accepted too. Tokens in URLs are hidden from the logs.
+- **Behind Pangolin, Authelia or Cloudflare Access:** new README section and Settings note on letting `/api/upload`, `/mcp` and `/webhook` through the proxy's sign-in, which otherwise causes “connection lost”.
 - **Back to Library on phones.** In the installed app (and in a phone browser), going back from a recording to the library now works. It used to bounce straight back to the recording.
 - **‹ Library when there's no earlier page.** When the app opens directly on a recording (from the share sheet or a link), ‹ Library, and the same button in Ask, Highlights and Trash, now goes to the library instead of doing nothing.
 
