@@ -9,6 +9,8 @@
 ### Added
 - **Version and update check.** Settings → **About** shows the installed version. Admins also see when a newer release is on GitHub, with its release notes and a **Check now** button; a dot on the avatar and on About flags it. The check runs at most every six hours, sends nothing about your server, and can be turned off with `UPDATE_CHECK=false`.
 - `GET /api/version`.
+- **Set up on this iPhone.** Settings → Share from your phone has a one-tap button: it makes your personal Shortcut URL, copies it and opens the ready-made Shortcut, so setup is paste and **Add Shortcut**. Building the Shortcut by hand is still there under “Build the Shortcut yourself instead”.
+- Settings pages can be linked directly, for example `/#settings/phone`.
 
 ### Fixed
 - Release image builds now also run for tags written `V1.2.3` (capital V).

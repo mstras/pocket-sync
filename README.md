@@ -181,13 +181,12 @@ Any audio file can be added to your library, not just Pocket recordings: voice m
 
 iOS doesn't let web apps appear in the share sheet, so a Shortcut does the upload.
 
-#### Option A: add the ready-made Shortcut
+#### Option A: one tap (recommended)
 
-1. In Pocket Library, open **Settings → Share from your phone**, tap **Create upload token**, and copy the **Shortcut URL** it shows (`https://pocket.example.com/api/upload?token=psk_…`).
-2. On your iPhone, open the Shortcut link and tap **Add Shortcut**. You'll find the link under **Settings → Share from your phone → Get the Shortcut**, or ask whoever runs your server (see [Publishing your own Shortcut link](#publishing-your-own-shortcut-link-for-the-person-who-runs-the-server)). No link yet? Use Option B.
-3. When it asks for your **Shortcut URL**, paste it. Done.
+1. On your iPhone, open Pocket Library (for example `https://pocket.example.com/#settings/phone`), go to **Settings → Share from your phone** and tap **Set up on this iPhone**. It makes your personal Shortcut URL, copies it, and opens the Shortcut.
+2. On the **Add Shortcut** screen, tap the box, choose **Paste**, and tap **Add Shortcut**.
 
-The link doesn't contain anyone's address or token; each person pastes their own.
+That's it. The Shortcut link is the same for everyone and contains no address or token; your own URL is what you paste. (The button appears once the server knows the Shortcut link: built in, or set with `IOS_SHORTCUT_URL`.)
 
 #### Option B: build it yourself (about 2 minutes)
 
@@ -213,11 +212,14 @@ The recording appears in your library straight away with a **Transcribing…** b
 
 #### Publishing your own Shortcut link (for the person who runs the server)
 
-To give your household a one-tap link like Option A:
+To make your own one-tap link (or replace the built-in one with `IOS_SHORTCUT_URL`):
 
-1. Build the Shortcut as in Option B, but before **Get Contents of URL** add a **Text** action containing any placeholder URL, and use that **Text** as the URL in **Get Contents of URL**.
-2. Tap **ⓘ** and the **Setup** tab (it may be called **Import Questions**), tap **Add Question**, pick the **Text** action, and ask “Your Shortcut URL from Pocket Library Settings”. Clear the placeholder.
-3. Tap the share icon → **Copy iCloud Link**, and send that link. Each person is asked for their own Shortcut URL when they add it. Admins can also put the link in `.env` as `IOS_SHORTCUT_URL`; Settings → Share from your phone then shows a **Get the Shortcut** button.
+1. In **Shortcuts**, tap **+** and name it **Send to Pocket Library**. Tap **ⓘ**, turn on **Show in Share Sheet**, then tap the **Receive … input** line and choose only **Files** and **Media**.
+2. Add **Text** and type `paste-your-url-here`.
+3. Add **Get Contents of URL**. Tap the URL box and choose the **Text** variable. **Show More**: Method `POST`, Request Body `Form`, **Add new field → File**, key `file`, value **Shortcut Input**.
+4. Add **Get Dictionary Value**: Value for `message` in *Contents of URL*. Then add **Show Notification** with *Dictionary Value*.
+5. Tap **ⓘ** → **Setup** (called Import Questions on some versions) → **Add Question**, choose the **Text** action, and ask “Paste your Shortcut URL from Pocket Library”. Tap **Done**.
+6. Tap the share icon → **Copy iCloud Link**, and set it as `IOS_SHORTCUT_URL` in `.env`.
 
 #### Behind Pangolin, Authelia or Cloudflare Access?
 

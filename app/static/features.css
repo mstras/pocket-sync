@@ -246,3 +246,5 @@ h5.sub{font:600 13px var(--sans,inherit);margin:16px 0 4px;color:var(--ink)}
 a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .upnotes.md p,.upnotes.md li{font:13.5px/1.55 var(--sans);margin:0 0 8px;max-width:none}
 .upnotes.md code{font:12.5px var(--mono);background:color-mix(in srgb,var(--ink) 7%,transparent);padding:1px 5px;border-radius:5px}
+details.manual{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+details.manual summary{cursor:pointer;color:var(--ink-2);font-size:14px;font-weight:500}

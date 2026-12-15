@@ -450,6 +450,15 @@ PF.renderShare = async (fresh) => {
   const box = $("#shareBody"); if (!box) return;
   const T = await api("/api/tokens"), mine = T.tokens.filter(t => t.scope === "upload");
   const https = /^https:/.test(T.upload_url);
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const manual = `
+    ${fresh ? `<div class="newsum"><b style="font-size:14px">Your Shortcut URL. Copy it now; it includes your new token and won't be shown again.</b>
+      <div class="copy" style="margin-top:8px"><code>${esc(T.upload_url)}?token=${esc(fresh)}</code><button data-copy="${esc(T.upload_url + "?token=" + fresh)}">Copy</button></div></div>` : ""}
+    <ol class="steps">
+      <li>Tap <b>Create upload token</b> below and copy the <b>Shortcut URL</b> it shows.</li>
+      <li>In the <b>Shortcuts</b> app, tap <b>+</b> and name it <b>Send to Pocket Library</b>. Tap <b>ⓘ</b>, turn on <b>Show in Share Sheet</b>, and set it to receive <b>Media</b> and <b>Files</b>.</li>
+      <li>Add the action <b>Get Contents of URL</b> and paste the Shortcut URL. Tap <b>Show More</b>: <b>Method</b> <code>POST</code>, <b>Request Body</b> <code>Form</code>, then <b>Add new field → File</b> with key <code>file</code> and value <b>Shortcut Input</b>.</li>
+      <li>In Voice Memos, Files or WhatsApp, tap <b>Share</b> on a recording and choose <b>Send to Pocket Library</b>.</li></ol>`;
   box.innerHTML = `
     ${https ? "" : `<p class="help" style="color:var(--accent)">Phones need a secure <b>https</b> address for this. Open Pocket Library through your reverse proxy (an admin can set the public address in Settings → Server).</p>`}
     <h5 class="sub">Android</h5>
@@ -458,17 +467,14 @@ PF.renderShare = async (fresh) => {
       <li>Tap <b>⋮ → Add to Home screen → Install</b>.</li>
       <li>In your recorder, Files or WhatsApp, tap <b>Share</b> on an audio file and choose <b>Pocket Library</b>. It opens on the new recording while it's transcribed.</li></ol>
     <h5 class="sub">iPhone</h5>
-    ${T.ios_shortcut_url ? `<p class="help">Create an upload token below, then on your iPhone tap <b>Get the Shortcut</b> and <b>Add Shortcut</b>. It asks for your address (<code>${esc(T.server_url)}</code>) and your token.</p>
-      <div class="rowbtns"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(T.ios_shortcut_url)}" target="_blank" rel="noopener">Get the Shortcut</a></div>
-      <p class="help">Or build it yourself:</p>` : ""}
-    ${fresh ? `<div class="newsum"><b style="font-size:14px">Your Shortcut URL. Copy it now; it includes your new token and won't be shown again.</b>
-      <div class="copy" style="margin-top:8px"><code>${esc(T.upload_url)}?token=${esc(fresh)}</code><button data-copy="${esc(T.upload_url + "?token=" + fresh)}">Copy</button></div></div>` : ""}
-    <ol class="steps">
-      <li>Tap <b>Create upload token</b> below and copy the <b>Shortcut URL</b> it shows.</li>
-      <li>In the <b>Shortcuts</b> app, tap <b>+</b> and name it <b>Send to Pocket Library</b>. Tap <b>ⓘ</b>, turn on <b>Show in Share Sheet</b>, and set it to receive <b>Media</b> and <b>Files</b>.</li>
-      <li>Add the action <b>Get Contents of URL</b> and paste the Shortcut URL. Tap <b>Show More</b>: <b>Method</b> <code>POST</code>, <b>Request Body</b> <code>Form</code>, then <b>Add new field → File</b> with key <code>file</code> and value <b>Shortcut Input</b>.</li>
-      <li>Optional: add <b>Show Result</b> to see “Uploaded …” after each share.</li>
-      <li>In Voice Memos, Files or WhatsApp, tap <b>Share</b> on a recording and choose <b>Send to Pocket Library</b>.</li></ol>
+    ${T.ios_shortcut_url ? `
+      <ol class="steps">
+        <li>${isIOS ? "Tap" : "On your iPhone, open Pocket Library, go to Settings → Share from your phone and tap"} <b>Set up on this iPhone</b>. It makes your personal Shortcut URL, copies it, and opens the Shortcut.</li>
+        <li>On the <b>Add Shortcut</b> screen, tap the box, choose <b>Paste</b>, then tap <b>Add Shortcut</b>.</li>
+        <li>In Voice Memos, Files or WhatsApp, tap <b>Share</b> on a recording and choose <b>Send to Pocket Library</b>.</li></ol>
+      <div class="rowbtns"><button class="btn" id="iosSetup">Set up on this iPhone</button></div>
+      <div id="iosOut"></div>
+      <details class="manual"><summary>Build the Shortcut yourself instead</summary>${manual}</details>` : manual}
     <p class="help">Getting “connection lost”? If a proxy such as Pangolin, Authelia or Cloudflare Access asks you to sign in before Pocket Library, the Shortcut can't get past it. Let <code>/api/upload</code> through without that sign-in (Pocket Library checks the token itself).</p>
     <p class="help"><a href="https://github.com/mstras/pocket-sync#send-recordings-from-your-phone" target="_blank" rel="noopener">Step-by-step guide</a>, including Android without Chrome.</p>
     <p class="help">Upload tokens can only add recordings: they can't read your library. You can also upload from this page with the ${UPLOAD_ICON.replace("<svg", '<svg style="width:14px;height:14px;vertical-align:-2px"')} button, or drag audio files onto it.</p>
@@ -477,6 +483,28 @@ PF.renderShare = async (fresh) => {
       <span class="acts"><button class="btn danger" data-revoke="${t.id}">Revoke</button></span></li>`).join("")}</ul>
     <div class="inline"><input id="upName" placeholder="Token name, e.g. iPhone" value="iPhone"><button class="btn ghost" id="upMake">Create upload token</button></div>`;
   box.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); } catch { toast("Select it and copy"); } });
+  const ios = $("#iosSetup");
+  if (ios) ios.onclick = async () => {
+    ios.disabled = true;
+    // Ask for the token and copy in the same tap: Safari only allows copying during a tap, so hand the
+    // clipboard a promise that resolves once the server has made the token.
+    const made = api("/api/tokens", jsonOpts("POST", { name: "iPhone", scope: "upload" })).then(r => r.upload_url_with_token);
+    let copied = false;
+    try {
+      if (window.ClipboardItem && navigator.clipboard?.write)
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": made.then(t => new Blob([t], { type: "text/plain" })) })]);
+      else await navigator.clipboard.writeText(await made);
+      copied = true;
+    } catch {}
+    let url; try { url = await made; } catch (err) { toast(err.message); ios.disabled = false; return; }
+    $("#iosOut").innerHTML = `<div class="newsum" style="margin-top:12px"><b style="font-size:14px">${copied ? "Copied your Shortcut URL." : "Copy your Shortcut URL:"}</b>
+      <div class="copy" style="margin-top:8px"><code>${esc(url)}</code><button data-copy2="${esc(url)}">Copy</button></div>
+      <p class="help" style="margin:10px 0 0">${copied ? "Opening the Shortcut… paste it into the box and tap <b>Add Shortcut</b>." : "Then open the Shortcut, paste it into the box and tap <b>Add Shortcut</b>."}</p>
+      <div class="rowbtns"><a class="btn ghost" href="${esc(T.ios_shortcut_url)}">Open the Shortcut</a></div></div>`;
+    $("#iosOut [data-copy2]").onclick = async e => { try { await navigator.clipboard.writeText(e.currentTarget.dataset.copy2); toast("Copied"); } catch { toast("Select it and copy"); } };
+    ios.disabled = false;
+    if (copied && isIOS) setTimeout(() => { location.href = T.ios_shortcut_url; }, 700);
+  };
   $("#upMake").onclick = async () => { const r = await api("/api/tokens", jsonOpts("POST", { name: $("#upName").value, scope: "upload" })); PF.renderShare(r.token); };
   box.querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
     if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; }

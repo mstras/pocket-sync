@@ -43,6 +43,11 @@ def _hash(tok: str) -> str:
     return hashlib.sha256(tok.encode()).hexdigest()
 
 
+# The shared "Send to Pocket Library" Shortcut (an iCloud link; it asks for the person's Shortcut URL when added).
+# IOS_SHORTCUT_URL in .env overrides it.
+IOS_SHORTCUT_URL = ""
+
+
 def token_user(token: str | None, scope: str = "connector") -> dict | None:
     if not token or not token.startswith("psk_"):
         return None
@@ -83,7 +88,7 @@ async def api_tokens(request: Request):
     root = mcp_url(request)[:-4]
     import os
     return {"tokens": [dict(r) for r in rows], "mcp_url": mcp_url(request), "upload_url": f"{root}/api/upload",
-            "server_url": root, "ios_shortcut_url": os.getenv("IOS_SHORTCUT_URL", "").strip()}
+            "server_url": root, "ios_shortcut_url": os.getenv("IOS_SHORTCUT_URL", "").strip() or IOS_SHORTCUT_URL}
 
 
 @router.post("/api/tokens")
