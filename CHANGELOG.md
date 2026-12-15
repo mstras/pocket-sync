@@ -13,12 +13,10 @@
 - Settings pages can be linked directly, for example `/#settings/phone`.
 - **Clear errors in the iPhone notification.** When an upload fails (Shortcut set to GET, no file attached, wrong token, wrong file type), the Shortcut's notification now says why instead of being empty.
 
-### Fixed
-- Release image builds now also run for tags written `V1.2.3` (capital V).
-
 ## v1.5.2 — 2026-12-15
 
 ### Fixed
+- Release image builds now also run for tags written `V1.2.3` (capital V).
 - **iPhone Shortcut: “connection lost”.** When an upload is refused (wrong token, or no token), Pocket Library now reads the whole file before answering, so the Shortcut shows the reason instead of “connection lost”.
 
 ### Changed
