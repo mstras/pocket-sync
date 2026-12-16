@@ -67,6 +67,8 @@ def forget_related(uid: int, rec_id: str):
         c.execute("DELETE FROM sent_items WHERE user_id=? AND rec_id=?", (uid, rec_id))
     from .shares import forget_shares
     forget_shares(uid, rec_id)
+    from .voices import forget_recording
+    forget_recording(uid, rec_id)
 
 
 def purge(uid: int, rec_id: str):

@@ -218,7 +218,7 @@ h5.sub{font:600 13px var(--sans,inherit);margin:16px 0 4px;color:var(--ink)}
 .setpane[data-show="phone"] .sec[data-g="phone"],.setpane[data-show="claude"] .sec[data-g="claude"],
 .setpane[data-show="users"] .sec[data-g="users"],.setpane[data-show="ai"] .sec[data-g="ai"],
 .setpane[data-show="server"] .sec[data-g="server"],.setpane[data-show="google"] .sec[data-g="google"],
-.setpane[data-show="about"] .sec[data-g="about"],.setpane[data-show="links"] .sec[data-g="links"]{display:block}
+.setpane[data-show="about"] .sec[data-g="about"],.setpane[data-show="links"] .sec[data-g="links"],.setpane[data-show="people"] .sec[data-g="people"]{display:block}
 .updot{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block;flex:none}
 .updot[hidden]{display:none}
 .me.has-update{position:relative}
@@ -289,3 +289,13 @@ details.manual summary{cursor:pointer;color:var(--ink-2);font-size:14px;font-wei
 h4.lh{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin:18px 0 4px}
 .links .nm small{display:block}
 @media (max-width:820px){.pmodal{align-items:flex-end;padding:0}.pmodal-card{border-radius:16px 16px 0 0;max-height:88vh}.pmodal-b{padding-bottom:calc(20px + env(safe-area-inset-bottom))}.parts{grid-template-columns:1fr}}
+
+/* ---- people & voices */
+.spk .src{font:600 10.5px var(--mono);letter-spacing:.03em;text-transform:uppercase;color:var(--ink-3);border:1px solid var(--line);border-radius:5px;padding:1px 5px;margin-left:4px}
+.spk .src.voice{color:#3f7d5a;border-color:color-mix(in srgb,#3f7d5a 45%,var(--line))}
+.people .nm{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.people input{border:1px solid transparent;background:none;border-radius:7px;padding:3px 6px;margin-left:-6px;font:inherit;color:var(--ink);width:100%}
+.people input:hover,.people input:focus{border-color:var(--line);background:var(--bg)}
+.people .pname{font-weight:600;font-size:15px}
+.people .pnote{font-size:13.5px;color:var(--ink-2)}
+.people small{margin-left:0}

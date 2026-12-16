@@ -14,6 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-co
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+# Speaker-recognition model for "recognise people by voice" (CAM++, VoxCeleb, ~30 MB, Apache-2.0)
+ARG VOICE_MODEL_URL=https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+RUN mkdir -p /srv/models && python -c "import urllib.request,sys;urllib.request.urlretrieve(sys.argv[1],'/srv/models/speaker.onnx')" "$VOICE_MODEL_URL" \
+    && chmod 644 /srv/models/speaker.onnx
 COPY app/ app/
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data

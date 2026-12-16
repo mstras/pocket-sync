@@ -1,0 +1,369 @@
+"""People and voice recognition.
+
+When you name a speaker, Pocket Library remembers the person (in your People list) and, if the recording has
+audio, saves a voiceprint: a small numeric fingerprint of how they sound, computed on this server by a
+speaker-recognition model (CAM++, ~30 MB, runs on CPU). New recordings are compared against saved
+voiceprints, and the AI also gets your People list as hints, so people are named even when nobody says
+their name.
+
+Nothing leaves the server. Deleting a person deletes their voiceprints; deleting a recording for good deletes
+voiceprints learned from it.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+
+from .main import INDEX, db, find_audio, json_body, log, require_user
+
+router = APIRouter()
+MODEL = Path(os.getenv("VOICE_MODEL", "/srv/models/speaker.onnx"))
+ENABLED = os.getenv("VOICE_ID", "true").strip().lower() not in ("0", "false", "no", "off")
+THRESHOLD = float(os.getenv("VOICE_THRESHOLD", "0.65"))   # cosine similarity needed for a match
+MARGIN = 0.06                                              # …and this much better than the next person
+MAX_PRINTS = 12                                            # voiceprints kept per person (newest win)
+MIN_SECONDS, MAX_SECONDS = 2.0, 45.0                       # speech used per speaker
+_lock = threading.Lock()
+_extractor = None
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def init_voice_tables():
+    with db() as c:
+        c.execute("""CREATE TABLE IF NOT EXISTS people (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, name TEXT, note TEXT DEFAULT '',
+            created_at TEXT, last_heard TEXT, UNIQUE(user_id, name COLLATE NOCASE))""")
+        c.execute("""CREATE TABLE IF NOT EXISTS voiceprints (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER, user_id INTEGER, rec_id TEXT, label TEXT,
+            seconds REAL, emb BLOB, created_at TEXT)""")
+
+
+def available() -> bool:
+    if not ENABLED or not MODEL.exists():
+        return False
+    try:
+        import av  # noqa: F401
+        import sherpa_onnx  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def status() -> dict:
+    if not ENABLED:
+        return {"available": False, "reason": "Voice recognition is turned off on this server (VOICE_ID=false)."}
+    if not MODEL.exists():
+        return {"available": False, "reason": "The voice model isn't in this build. Use the official image or set VOICE_MODEL."}
+    if not available():
+        return {"available": False, "reason": "Voice recognition libraries are missing from this build."}
+    return {"available": True, "reason": ""}
+
+# ---------------------------------------------------------------- audio → embeddings
+def _get_extractor():
+    global _extractor
+    if _extractor is None:
+        import sherpa_onnx
+        _extractor = sherpa_onnx.SpeakerEmbeddingExtractor(
+            sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(MODEL), num_threads=2))
+    return _extractor
+
+
+def decode(path: Path):
+    """Any audio file → mono float32 samples at 16 kHz."""
+    import av
+    import numpy as np
+    out = []
+    with av.open(str(path)) as f:
+        stream = next(s for s in f.streams if s.type == "audio")
+        rs = av.AudioResampler(format="flt", layout="mono", rate=16000)
+        for frame in f.decode(stream):
+            for r in rs.resample(frame):
+                out.append(r.to_ndarray().reshape(-1))
+        for r in rs.resample(None):
+            out.append(r.to_ndarray().reshape(-1))
+    return np.concatenate(out).astype("float32") if out else np.zeros(0, "float32")
+
+
+def embed(samples) -> list[float] | None:
+    import numpy as np
+    if len(samples) < MIN_SECONDS * 16000:
+        return None
+    with _lock:
+        ex = _get_extractor()
+        s = ex.create_stream()
+        s.accept_waveform(16000, samples)
+        s.input_finished()
+        e = np.array(ex.compute(s), dtype="float32")
+    n = float(np.linalg.norm(e))
+    return (e / n).tolist() if n else None
+
+
+def speaker_samples(samples, segs: list[dict], label: str):
+    """Concatenate this speaker's longest stretches of speech, up to MAX_SECONDS."""
+    import numpy as np
+    mine = sorted((s for s in segs if s["label"] == label and s["end"] - s["start"] >= 0.8),
+                  key=lambda s: s["start"] - s["end"])
+    parts, total = [], 0.0
+    for s in mine:
+        a, b = int(s["start"] * 16000), int(s["end"] * 16000)
+        if b > len(samples):
+            b = len(samples)
+        if b - a < 0.8 * 16000:
+            continue
+        parts.append(samples[a:b])
+        total += (b - a) / 16000
+        if total >= MAX_SECONDS:
+            break
+    return (np.concatenate(parts) if parts else np.zeros(0, "float32")), total
+
+
+def recording_embeddings(folder: Path, rec: dict, labels: list[str] | None = None) -> dict[str, tuple[list, float]]:
+    """{label: (embedding, seconds)} for each speaker with enough speech."""
+    from .render import segments
+    audio = find_audio(folder)
+    if not audio:
+        return {}
+    segs = segments(rec)
+    want = labels or sorted({s["label"] for s in segs})
+    samples = decode(audio)
+    out = {}
+    for label in want:
+        x, secs = speaker_samples(samples, segs, label)
+        e = embed(x) if secs >= MIN_SECONDS else None
+        if e:
+            out[label] = (e, secs)
+    return out
+
+# ---------------------------------------------------------------- people + voiceprints
+def person_id(uid: int, name: str) -> int:
+    name = name.strip()[:60]
+    with db() as c:
+        r = c.execute("SELECT id FROM people WHERE user_id=? AND name=? COLLATE NOCASE", (uid, name)).fetchone()
+        if r:
+            return r["id"]
+        return c.execute("INSERT INTO people (user_id, name, created_at) VALUES (?,?,?)", (uid, name, now())).lastrowid
+
+
+def people(uid: int) -> list[dict]:
+    with db() as c:
+        rows = c.execute("""SELECT p.*, COUNT(v.id) AS prints, COALESCE(SUM(v.seconds),0) AS seconds
+            FROM people p LEFT JOIN voiceprints v ON v.person_id=p.id WHERE p.user_id=?
+            GROUP BY p.id ORDER BY COALESCE(p.last_heard, p.created_at) DESC""", (uid,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def save_print(uid: int, pid: int, rec_id: str, label: str, emb: list, secs: float):
+    import numpy as np
+    with db() as c:
+        c.execute("DELETE FROM voiceprints WHERE user_id=? AND rec_id=? AND label=?", (uid, rec_id, label))
+        c.execute("INSERT INTO voiceprints (person_id, user_id, rec_id, label, seconds, emb, created_at) VALUES (?,?,?,?,?,?,?)",
+                  (pid, uid, rec_id, label, round(secs, 1), np.array(emb, "float32").tobytes(), now()))
+        extra = c.execute("SELECT id FROM voiceprints WHERE person_id=? ORDER BY created_at DESC LIMIT -1 OFFSET ?",
+                          (pid, MAX_PRINTS)).fetchall()
+        for r in extra:
+            c.execute("DELETE FROM voiceprints WHERE id=?", (r["id"],))
+        c.execute("UPDATE people SET last_heard=? WHERE id=?", (now(), pid))
+
+
+def forget_recording(uid: int, rec_id: str):
+    with db() as c:
+        c.execute("DELETE FROM voiceprints WHERE user_id=? AND rec_id=?", (uid, rec_id))
+
+
+def match(uid: int, embs: dict[str, tuple[list, float]], skip_people: set[int] = frozenset()) -> dict[str, dict]:
+    """Best one-to-one assignment of speakers to known voices: {label: {person_id, name, score}}."""
+    import numpy as np
+    with db() as c:
+        rows = c.execute("SELECT v.person_id, v.emb, p.name FROM voiceprints v JOIN people p ON p.id=v.person_id "
+                         "WHERE v.user_id=?", (uid,)).fetchall()
+    if not rows or not embs:
+        return {}
+    by: dict[int, list] = {}
+    names = {}
+    for r in rows:
+        if r["person_id"] in skip_people:
+            continue
+        by.setdefault(r["person_id"], []).append(np.frombuffer(r["emb"], dtype="float32"))
+        names[r["person_id"]] = r["name"]
+    pairs = []
+    for label, (e, _) in embs.items():
+        v = np.array(e, "float32")
+        scores = sorted(((float(np.max([p @ v for p in prints])), pid) for pid, prints in by.items()), reverse=True)
+        if not scores:
+            continue
+        best, pid = scores[0]
+        second = scores[1][0] if len(scores) > 1 else 0.0
+        if best >= THRESHOLD and best - second >= MARGIN:
+            pairs.append((best, label, pid))
+    out, used = {}, set()
+    for score, label, pid in sorted(pairs, reverse=True):
+        if label in out or pid in used:
+            continue
+        out[label] = {"person_id": pid, "name": names[pid], "score": round(score, 3)}
+        used.add(pid)
+    return out
+
+
+def hints(uid: int, limit: int = 60) -> str:
+    """The People list as context for the AI."""
+    ps = people(uid)[:limit]
+    if not ps:
+        return ""
+    lines = [f"- {p['name']}: {p['note']}" if p["note"] else f"- {p['name']}" for p in ps]
+    return "People the user knows (use these exact spellings when the transcript points to them):\n" + "\n".join(lines)
+
+
+# ---------------------------------------------------------------- per-recording speaker sources
+def meta_path(folder: Path) -> Path:
+    return folder / "speakers_meta.json"
+
+
+def read_meta(folder: Path) -> dict:
+    try:
+        return json.loads(meta_path(folder).read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def write_meta(folder: Path, meta: dict):
+    from .render import write_text
+    write_text(meta_path(folder), json.dumps(meta, indent=2, ensure_ascii=False))
+
+
+async def learn(uid: int, rec_id: str, names: dict[str, str]):
+    """You named speakers in a recording: remember the people and learn their voices."""
+    e = INDEX.get((uid, rec_id))
+    if not e:
+        return
+    folder = Path(e["_folder"])
+    meta = read_meta(folder)
+    pids = {}
+    for label, name in names.items():
+        if name.strip():
+            pids[label] = person_id(uid, name)
+            meta[label] = {"source": "you"}
+    write_meta(folder, meta)
+    if not pids or not available() or not user_voice_on(uid):
+        return
+    rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
+    try:
+        embs = await asyncio.to_thread(recording_embeddings, folder, rec, list(pids))
+    except Exception as ex:
+        log.warning("voiceprint for %s failed: %s", rec_id, ex)
+        return
+    for label, (emb, secs) in embs.items():
+        save_print(uid, pids[label], rec_id, label, emb, secs)
+    log.info("learned %d voice(s) from %s", len(embs), rec_id)
+
+
+def user_voice_on(uid: int) -> bool:
+    from .features import user_settings
+    return bool(user_settings(uid).get("voice_id", True))
+
+# ---------------------------------------------------------------- endpoints
+@router.get("/api/people")
+async def api_people(request: Request):
+    u = require_user(request)
+    from .features import user_settings
+    return {"people": people(u["id"]), "voice": status(), "voice_on": bool(user_settings(u["id"]).get("voice_id", True)),
+            "threshold": THRESHOLD}
+
+
+@router.post("/api/people")
+async def api_person_add(request: Request):
+    u = require_user(request)
+    body = await json_body(request)
+    name = (body.get("name") or "").strip()
+    if not name:
+        raise HTTPException(400, "Enter a name")
+    pid = person_id(u["id"], name)
+    if body.get("note") is not None:
+        with db() as c:
+            c.execute("UPDATE people SET note=? WHERE id=?", (str(body["note"]).strip()[:200], pid))
+    return {"ok": True, "id": pid}
+
+
+@router.put("/api/people/{pid}")
+async def api_person_edit(request: Request, pid: int):
+    u = require_user(request)
+    body = await json_body(request)
+    with db() as c:
+        p = c.execute("SELECT * FROM people WHERE id=? AND user_id=?", (pid, u["id"])).fetchone()
+        if not p:
+            raise HTTPException(404, "person not found")
+        if "note" in body:
+            c.execute("UPDATE people SET note=? WHERE id=?", (str(body["note"] or "").strip()[:200], pid))
+        name = (body.get("name") or "").strip()[:60]
+        if name and name != p["name"]:
+            other = c.execute("SELECT id FROM people WHERE user_id=? AND name=? COLLATE NOCASE AND id<>?",
+                              (u["id"], name, pid)).fetchone()
+            if other:  # renaming onto an existing person merges the two
+                c.execute("UPDATE voiceprints SET person_id=? WHERE person_id=?", (other["id"], pid))
+                c.execute("DELETE FROM people WHERE id=?", (pid,))
+                return {"ok": True, "merged_into": other["id"]}
+            c.execute("UPDATE people SET name=? WHERE id=?", (name, pid))
+    return {"ok": True}
+
+
+@router.delete("/api/people/{pid}")
+async def api_person_delete(request: Request, pid: int):
+    u = require_user(request)
+    with db() as c:
+        n = c.execute("DELETE FROM people WHERE id=? AND user_id=?", (pid, u["id"])).rowcount
+        c.execute("DELETE FROM voiceprints WHERE person_id=? AND user_id=?", (pid, u["id"]))
+    if not n:
+        raise HTTPException(404, "person not found")
+    return {"ok": True}
+
+
+@router.delete("/api/people/{pid}/voice")
+async def api_person_forget_voice(request: Request, pid: int):
+    u = require_user(request)
+    with db() as c:
+        c.execute("DELETE FROM voiceprints WHERE person_id=? AND user_id=?", (pid, u["id"]))
+    return {"ok": True}
+
+
+@router.post("/api/people/learn")
+async def api_people_learn(request: Request):
+    """Learn voices from every recording where speakers already have names."""
+    u = require_user(request)
+    if not available():
+        raise HTTPException(400, status()["reason"])
+    from .features import speaker_map, start_job
+
+    async def run(job):
+        from .features import load
+        mine = [(rid, e) for (uid, rid), e in INDEX.items() if uid == u["id"]]
+        done = learned = 0
+        for rid, e in mine:
+            done += 1
+            job["progress"] = f"Listening to recording {done} of {len(mine)}…"
+            folder = Path(e["_folder"])
+            names = {k: v for k, v in speaker_map(folder).items() if v.strip()}
+            if not names or not find_audio(folder):
+                continue
+            meta = read_meta(folder)
+            for label in names:
+                meta.setdefault(label, {"source": "you"})
+            write_meta(folder, meta)
+            try:
+                _, _, rec, _ = load(u, rid)
+                embs = await asyncio.to_thread(recording_embeddings, folder, rec, list(names))
+            except Exception as ex:
+                log.info("learn: skipped %s (%s)", rid, ex)
+                continue
+            for label, (emb, secs) in embs.items():
+                save_print(u["id"], person_id(u["id"], names[label]), rid, label, emb, secs)
+                learned += 1
+        return {"learned": learned, "recordings": done}
+    return start_job(u["id"], "voices", run)

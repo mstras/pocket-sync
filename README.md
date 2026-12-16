@@ -8,6 +8,10 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 
 ![Desktop — summary](docs/mockups/desktop-summary-light.png)
 
+## What's new in 1.5.6
+
+- **Pocket Library remembers people.** When you name a speaker, it learns who they are and what they sound like. New recordings are checked against the voices you know, so people are named even when nobody says their name, and the AI gets your People list as hints for everyone else. Voiceprints are made and kept on your server. See [People and voice recognition](#people-and-voice-recognition).
+
 ## What's new in 1.5.4
 
 - **Swipe to archive or delete**, like Gmail. On a phone or tablet, swipe a recording right to archive it or left to delete it, with Undo. Choose what each direction does in Settings → Account.
@@ -50,7 +54,7 @@ Full details are in the [changelog](CHANGELOG.md).
 |---|---|
 | Highest-accuracy transcription | Pocket's transcript is always saved. Optionally, a second transcript from **Gemini**, per recording or automatically. |
 | Live transcription while recording | **Not possible.** Recording and live transcription happen on Pocket's device and app. |
-| Speakers named automatically | **Name with AI** works out names from the conversation; you can also type names yourself. It can run automatically on new recordings. |
+| Speakers named automatically | Recognises **people you've named before by their voice**, and the AI works out the rest from the conversation, using your People list as hints. Runs automatically on new recordings; you can also type names yourself. |
 | Ask Pocket, unlimited, with Deep Research and infographics | **Ask** about one recording or your whole library, with citations that jump to the exact moment. **Deep Research** plans several searches and writes a cited report. **Infographics** for any recording or report. No limits. |
 | Summaries kept forever | Everything is stored on your server, forever. |
 | 80+ summary templates, plus your own | **90 built-in templates** in 12 categories (meetings, sales, lending, legal, product, learning, personal…), plus your own. One can run automatically on every new recording. |
@@ -109,6 +113,10 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 |---|---|
 | <img src="docs/mockups/desktop-claude-connector-light.png" alt="Claude connector settings"> | <img src="docs/mockups/desktop-trash-light.png" alt="Trash"> |
 
+| Speakers recognised by voice | People & voices |
+|---|---|
+| <img src="docs/mockups/desktop-voices-speakers-light.png" alt="Speakers recognised by voice"> | <img src="docs/mockups/desktop-people-light.png" alt="People and voices settings"> |
+
 | Share a recording | The shared page |
 |---|---|
 | <img src="docs/mockups/desktop-share-dialog-light.png" alt="Share dialog"> | <img src="docs/mockups/desktop-shared-page-light.png" alt="A shared recording"> |
@@ -158,13 +166,31 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 
 - **Library:** recordings grouped by day, full-text search across titles, transcripts, summaries and speakers, and tag and speaker filters. **Select** lets you pick recordings for a bulk ZIP export or to delete them.
 - **Summary tab:** Pocket's summary plus any you've written with a template, as tabs. **New summary** offers 90 templates. Below the summary is an action-item list: **Find with AI** adds items Pocket missed, and each item, or all of them, can be sent to a connected app. A label shows where each item has already been sent.
-- **Transcript tab:** click any line to play from there; the current line follows playback. The speaker chips at the top let you type names or use **Name with AI**. Names you type are never overwritten.
+- **Transcript tab:** click any line to play from there; the current line follows playback. The speaker chips at the top let you type names (suggesting people you know) or use **Identify speakers**. Each chip shows how it was named: **VOICE 92%** (recognised by voice) or **AI** (worked out from the conversation). Names you type are never overwritten.
 - **Ask tab:** a chat about one recording. Citations like `1 · 11:26` jump to that moment.
 - **Infographic tab:** a one-page visual summary (key numbers, highlights, timeline, a quote, people, next steps) that you can print or save as PDF.
 - **Ask** (top nav): chat across your whole library. **Deep Research** plans 4–6 searches, reads the matching passages, and writes a report with findings, a timeline, open questions and citations. Any answer can become an infographic.
 - **Highlights** (top nav): your Daily Highlights by day. **Write highlights** makes today's or yesterday's on demand.
 - **Export:** PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON or the original audio, with or without the transcript.
 - **Send:** one task per action item (Todoist, Google Tasks, Linear, Asana, ClickUp), or one page per recording with the summary and a checklist (Notion, Google Keep).
+
+### People and voice recognition
+
+Name a speaker once and Pocket Library remembers them:
+
+1. **You name someone.** Type a name on a speaker chip (it suggests people you already know). Pocket Library adds them to **Settings → People & voices** and, if the recording has audio, saves a **voiceprint**: a short numeric fingerprint of how they sound.
+2. **A new recording arrives.** Each speaker is compared with the voices you know. A match is named straight away and marked **VOICE 92%** (how similar it sounded). Nobody has to say the name.
+3. **The AI fills in the rest** from the conversation (introductions, people addressing each other), using your People list and the notes you add ("coworker", "client at Acme") as hints, marked **AI**.
+4. **You stay in charge.** Names you type are never changed. If a match is wrong, type the right name: that fixes this recording and teaches the voice for next time.
+
+**Settings → People & voices** lists everyone, with how many recordings their voice was learned from and when they were last heard. You can add a note, rename (renaming onto an existing name merges the two), **Forget voice**, or **Remove** someone. **Learn voices from speakers I've already named** goes through your existing recordings once. Each person can turn voice recognition off for themselves.
+
+Good to know:
+
+- **Privacy:** voiceprints are made by a small speaker-recognition model (CAM++, about 30 MB) that runs on your server's CPU. Nothing is sent anywhere. Deleting a person deletes their voiceprints, and deleting a recording for good deletes voiceprints learned from it.
+- **Speed:** a few seconds per recording; no GPU needed.
+- **Accuracy:** it works best with at least a few seconds of clear speech from someone, and gets better as it hears them in more recordings (it keeps up to 12 samples per person). Speakerphones, crosstalk and very short turns are harder. A match needs 65% similarity and must clearly beat the next-closest person; change this with `VOICE_THRESHOLD` (for example `0.7` for fewer, surer matches).
+- Admins can turn it off for everyone with `VOICE_ID=false`.
 
 ### Sharing a recording
 
@@ -336,7 +362,7 @@ Settings → **About** shows which version you're running. For admins, Pocket Li
 - shows a dot on your avatar and on **About**, and "x.y.z available" at the bottom of the Settings menu;
 - shows the release notes, with a link to the release on GitHub and a **Check now** button.
 
-To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.5`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
+To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.6`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
 
 The check is one anonymous request to `api.github.com`; nothing about your server or recordings is sent. Turn it off with `UPDATE_CHECK=false` in `.env`. Regular users see the version, but not update notices, since only an admin can update.
 
@@ -413,7 +439,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.5`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.6`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 

@@ -56,6 +56,12 @@ jobs:
           test "$(sudo stat -c %u /tmp/ps-data/state.db)" = 1000
           # Claude connector: /mcp must refuse requests without a token
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:18080/mcp)" = 401
+          # Voice recognition: model present, and it can turn a second of audio into a voiceprint
+          docker exec ps python -c "
+          import numpy as np; from app import voices
+          assert voices.available(), voices.status()
+          e = voices.embed((np.random.default_rng(0).standard_normal(16000 * 3) * 0.1).astype('float32'))
+          assert e and len(e) > 100, e; print('voice model OK, dim', len(e))"
           docker logs ps
 
       - name: Container logs

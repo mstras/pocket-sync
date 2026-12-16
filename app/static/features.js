@@ -252,10 +252,13 @@ PF.speakerBar = async (B, d) => {
   const S = await api(`/api/recordings/${enc(d.id)}/speakers`);
   if (!S.speakers.length) { bar.remove(); return; }
   const colors = {}; d.speakers.forEach((s, i) => colors[s] = SPK[i % SPK.length]);
-  bar.innerHTML = S.speakers.map(s => `<label class="spk"><span class="av" style="background:${colors[s.name || s.original] || "#999"}"></span>
-      <input value="${esc(s.name)}" placeholder="${esc(s.original)}" data-l="${esc(s.label)}" aria-label="Name for ${esc(s.original)}"><small>${esc(dur(s.seconds))}</small></label>`).join("")
-    + (S.ai_available ? `<button class="mini" id="autoSpk">${I.spark}Name with AI</button>` : "")
-    + `<span style="font-size:12px;color:var(--ink-3)">Type a name and press Enter</span>`;
+  const how = s => s.source === "voice" ? `<small class="src voice" title="Recognised by voice">voice ${Math.round((s.score || 0) * 100)}%</small>`
+    : s.source === "ai" ? `<small class="src" title="Named by AI from the conversation">AI</small>` : "";
+  bar.innerHTML = `<datalist id="peopleList">${(S.people || []).map(n => `<option value="${esc(n)}">`).join("")}</datalist>`
+    + S.speakers.map(s => `<label class="spk"><span class="av" style="background:${colors[s.name || s.original] || "#999"}"></span>
+      <input value="${esc(s.name)}" placeholder="${esc(s.original)}" data-l="${esc(s.label)}" list="peopleList" autocomplete="off" aria-label="Name for ${esc(s.original)}">${how(s)}<small>${esc(dur(s.seconds))}</small></label>`).join("")
+    + (S.ai_available || S.voice_available ? `<button class="mini" id="autoSpk">${I.spark}Identify speakers</button>` : "")
+    + `<span style="font-size:12px;color:var(--ink-3)">Type a name and press Enter${S.voice_available ? ". Their voice is remembered for next time" : ""}</span>`;
   bar.querySelectorAll("input").forEach(inp => {
     const save = async () => { if (inp.value === inp.defaultValue) return;
       await api(`/api/recordings/${enc(d.id)}/speakers`, jsonOpts("PUT", { [inp.dataset.l]: inp.value })); toast("Speaker renamed"); await openRec(d.id, false); state.tab = "transcript"; loadList(); };
@@ -265,7 +268,7 @@ PF.speakerBar = async (B, d) => {
   const ab = $("#autoSpk"); if (ab) ab.onclick = async () => { ab.disabled = true; ab.innerHTML = '<i class="spin" style="width:12px;height:12px;border:2px solid var(--line-2);border-top-color:var(--accent);border-radius:50%;display:inline-block"></i> Listening…';
     try { const r = await PF.job(`/api/recordings/${enc(d.id)}/speakers/auto`); const n = Object.keys(r.named).length;
       toast(n ? `Named ${n} speaker${n > 1 ? "s" : ""}` : "Couldn't tell who's who; name them yourself"); await openRec(d.id, false); loadList(); }
-    catch (err) { toast(err.message); ab.disabled = false; ab.innerHTML = I.spark + "Name with AI"; } };
+    catch (err) { toast(err.message); ab.disabled = false; ab.innerHTML = I.spark + "Identify speakers"; } };
 };
 
 /* ---------------- Chat (Ask Pocket) */
@@ -522,6 +525,46 @@ PF.renderShare = async (fresh) => {
     await api(`/api/tokens/${b.dataset.revoke}`, { method: "DELETE" }); toast("Token revoked"); PF.renderShare(); });
 };
 
+/* ---------------- people & voices */
+PF.renderPeople = async () => {
+  const box = $("#peopleBody"); if (!box) return;
+  const P = await api("/api/people");
+  const v = P.voice;
+  box.innerHTML = `
+    <label class="switch" style="margin:6px 0 4px"><input type="checkbox" id="voiceOn" ${P.voice_on ? "checked" : ""} ${v.available ? "" : "disabled"}> Recognise people by voice in new recordings</label>
+    ${v.available ? "" : `<p class="help" style="color:var(--accent)">${esc(v.reason)}</p>`}
+    <div class="rowbtns" style="margin:10px 0 4px">${v.available ? `<button class="btn ghost" id="learnAll">Learn voices from speakers I've already named</button>` : ""}</div>
+    ${P.people.length ? `<ul class="users people">${P.people.map(p => `<li data-pid="${p.id}"><span class="nm">
+        <input class="pname" value="${esc(p.name)}" aria-label="Name">
+        <input class="pnote" value="${esc(p.note || "")}" placeholder="How you know them, e.g. coworker, client at Acme" aria-label="Note">
+        <small>${p.prints ? `Voice learned from ${p.prints} recording${p.prints === 1 ? "" : "s"} (${Math.round(p.seconds)} s)` : "No voice yet: name them in a recording with audio"}${p.last_heard ? " · last heard " + esc(ago(p.last_heard)) : ""}</small></span>
+        <span class="acts">${p.prints ? `<button class="btn ghost" data-forget="${p.id}">Forget voice</button>` : ""}<button class="btn danger" data-del="${p.id}">Remove</button></span></li>`).join("")}</ul>`
+      : `<p class="help">No people yet. Name a speaker in any recording and they'll appear here.</p>`}
+    <div class="inline" style="margin-top:12px"><input id="newPerson" placeholder="Add a person by name"><input id="newNote" placeholder="How you know them (optional)"><button class="btn ghost" id="addPerson">Add</button></div>
+    <p class="help small">Corrections teach it: if a voice match is wrong, type the right name on the recording. Matches need ${Math.round(P.threshold * 100)}% similarity and show their score; names you type yourself are never changed.</p>`;
+  const vo = $("#voiceOn"); if (vo) vo.onchange = async () => { await api("/api/settings", jsonOpts("PUT", { voice_id: vo.checked })); toast(vo.checked ? "Voice recognition on" : "Voice recognition off"); };
+  const la = $("#learnAll"); if (la) la.onclick = async () => { la.disabled = true; la.textContent = "Listening…";
+    try { const r = await PF.job("/api/people/learn", undefined, msg => la.textContent = msg); toast(`Learned ${r.learned} voice${r.learned === 1 ? "" : "s"}`); PF.renderPeople(); }
+    catch (err) { toast(err.message); la.disabled = false; } };
+  box.querySelectorAll("li[data-pid]").forEach(li => {
+    const pid = li.dataset.pid;
+    const save = async (field, el) => { if (el.value === el.defaultValue) return;
+      try { const r = await api(`/api/people/${pid}`, jsonOpts("PUT", { [field]: el.value })); toast(r.merged_into ? "Merged with the existing person" : "Saved"); if (r.merged_into || field === "name") PF.renderPeople(); else el.defaultValue = el.value; }
+      catch (err) { toast(err.message); } };
+    li.querySelector(".pname").onblur = e => save("name", e.target);
+    li.querySelector(".pnote").onblur = e => save("note", e.target);
+    li.querySelectorAll("input").forEach(i => i.onkeydown = e => { if (e.key === "Enter") i.blur(); });
+  });
+  box.querySelectorAll("[data-forget]").forEach(b => b.onclick = async () => {
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; }
+    await api(`/api/people/${b.dataset.forget}/voice`, { method: "DELETE" }); toast("Voice forgotten"); PF.renderPeople(); });
+  box.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; }
+    await api(`/api/people/${b.dataset.del}`, { method: "DELETE" }); toast("Removed"); PF.renderPeople(); });
+  $("#addPerson").onclick = async () => { const n = $("#newPerson").value.trim(); if (!n) return;
+    await api("/api/people", jsonOpts("POST", { name: n, note: $("#newNote").value })); toast("Added"); PF.renderPeople(); };
+};
+
 /* ---------------- share links */
 const PART_LABEL = { summary: "Summary", actions: "Action items", transcript: "Transcript", audio: "Audio" };
 const expText = l => l.expired ? "Expired" : l.expires_at ? `Until ${new Date(l.expires_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "No expiry";
@@ -737,6 +780,7 @@ const SET_GROUPS = [
   { id: "email", label: "Email & highlights", icon: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>' },
   { id: "apps", label: "Task & notes apps", icon: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>' },
   { id: "phone", label: "Share from your phone", icon: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>' },
+  { id: "people", label: "People & voices", icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/><path d="M17 7.5c1.2 1 1.2 3 0 4M19.5 5.5c2.4 2.2 2.4 5.8 0 8"/>' },
   { id: "links", label: "Shared links", icon: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>' },
   { id: "claude", label: "Claude connector", icon: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>' },
   { head: "Admin", admin: true },
@@ -771,6 +815,7 @@ PF.showSetGroup = (g) => {
   $("#setBody").scrollTop = 0;
   if (g === "about") PF.renderAbout(false);
   if (g === "links") PF.renderLinks();
+  if (g === "people") PF.renderPeople();
 };
 PF.wireSettingsFrame = () => {
   document.querySelectorAll("#setWrap .setlink").forEach(b => b.onclick = () => PF.showSetGroup(b.dataset.g));
@@ -848,6 +893,9 @@ PF.renderSettings = async (me) => {
   <section class="sec" data-g="claude" id="claudeSec"><h4>Claude connector</h4>
     <p class="help">Let Claude search your recordings: ask “what did Dana say about EPD last week?” in any Claude chat. Claude gets <b>read-only</b> access to <b>your</b> library only, with the token you create here.</p>
     <div id="claudeBody">${working("Loading…")}</div></section>
+  <section class="sec" data-g="people"><h4>People &amp; voices</h4>
+    <p class="help">When you name a speaker, Pocket Library remembers the person and learns their voice. New recordings are checked against the voices you know, and the AI is given this list as hints, so people get named even when nobody says their name. Voiceprints are made and kept on this server only.</p>
+    <div id="peopleBody">${working("Loading…")}</div></section>
   <section class="sec" data-g="links"><h4>Shared links</h4>
     <p class="help">Links you've made with <b>Share</b> on a recording. Anyone with a link can open that recording's page until it expires or you turn it off.</p>
     <div id="linksBody">${working("Loading…")}</div></section>
@@ -879,6 +927,7 @@ PF.renderSettings = async (me) => {
   PF.renderConnector();
   PF.renderShare();
   if (PF.setGroup === "links") PF.renderLinks();
+  if (PF.setGroup === "people") PF.renderPeople();
   if (me.is_admin) PF.renderAdmin();
 };
 PF.renderConnector = async (fresh) => {

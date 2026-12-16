@@ -67,6 +67,7 @@ USER_DEFAULTS = {
     "auto_gemini": False,
     "email_template": "",
     "automations_since": "",
+    "voice_id": True,         # recognise people by voice in new recordings
     "swipe_left": "delete",   # phone list: swipe a recording left / right to …
     "swipe_right": "archive",
 }
@@ -324,8 +325,13 @@ def speaker_labels(rec: dict, folder: Path) -> list[dict]:
     for s in raw:
         by[s["label"]].append(s)
     out = []
+    from .voices import read_meta
+    meta = read_meta(folder)
     for label, segs in by.items():
+        m = meta.get(label) or {}
         out.append({"label": label, "original": segs[0]["speaker"], "name": names.get(label) or "",
+                    "source": (m.get("source") or ("ai" if names.get(label) else "")) if names.get(label) else "",
+                    "score": m.get("score"),
                     "segments": len(segs), "seconds": round(sum(max(0, s["end"] - s["start"]) for s in segs)),
                     "sample": " ".join(s["text"] for s in segs[:3])[:200]})
     return sorted(out, key=lambda x: -x["seconds"])
@@ -341,7 +347,9 @@ def save_speakers(uid: int, folder: Path, mapping: dict):
 async def api_speakers(request: Request, rec_id: str):
     u = require_user(request)
     _, folder, rec, _ = load(u, rec_id)
-    return {"speakers": speaker_labels(rec, folder), "ai_available": ai.available("speakers")}
+    from .voices import available as voice_ok, people
+    return {"speakers": speaker_labels(rec, folder), "ai_available": ai.available("speakers"),
+            "voice_available": voice_ok(), "people": [p["name"] for p in people(u["id"])]}
 
 
 @router.put("/api/recordings/{rec_id}/speakers")
@@ -349,8 +357,21 @@ async def api_speakers_set(request: Request, rec_id: str):
     u = require_user(request)
     _, folder, rec, _ = load(u, rec_id)
     body = await json_body(request)
-    mapping = {**speaker_map(folder), **{k: v for k, v in body.items() if isinstance(v, str)}}
+    changed = {k: v.strip() for k, v in body.items() if isinstance(v, str)}
+    mapping = {**speaker_map(folder), **changed}
     save_speakers(u["id"], folder, {k: v for k, v in mapping.items() if v.strip()})
+    # Remember the people you named, learn their voices; forget voices for names you cleared.
+    from . import voices
+    meta = voices.read_meta(folder)
+    for label, name in changed.items():
+        if not name:
+            meta.pop(label, None)
+            with db() as c:
+                c.execute("DELETE FROM voiceprints WHERE user_id=? AND rec_id=? AND label=?", (u["id"], rec_id, label))
+    voices.write_meta(folder, meta)
+    named = {k: v for k, v in changed.items() if v}
+    if named:
+        spawn(voices.learn(u["id"], rec_id, named))
     return {"speakers": speaker_labels(rec, folder)}
 
 
@@ -361,11 +382,44 @@ async def run_speakers(uid: int, rec_id: str, job: dict | None = None) -> dict:
     if not labels:
         raise HTTPException(400, "This recording has no transcript yet")
     raw = segments(rec)
+    from . import voices
+    meta = voices.read_meta(folder)
+    mapping = dict(speaker_map(folder))
+    yours = {l for l, m in meta.items() if (m or {}).get("source") == "you"}
+    if not meta and mapping:
+        yours = set(mapping)  # names set before voice recognition existed: treat them as yours
+    found, by_voice = {}, {}
+    # 1. Voices: compare each speaker with the people you've named before.
+    if voices.available() and voices.user_voice_on(uid):
+        if job:
+            job["progress"] = "Listening for voices you know…"
+        try:
+            embs = await asyncio.to_thread(voices.recording_embeddings, folder, rec,
+                                           [l["label"] for l in labels if l["label"] not in yours])
+            taken = {voices.person_id(uid, mapping[l]) for l in yours if mapping.get(l)}
+            for label, m in voices.match(uid, embs, taken).items():
+                mapping[label] = m["name"]
+                meta[label] = {"source": "voice", "score": m["score"]}
+                found[label] = by_voice[label] = m["name"]
+                with db() as c:
+                    c.execute("UPDATE people SET last_heard=? WHERE id=?", (now_iso(), m["person_id"]))
+        except Exception as ex:
+            log.warning("voice matching failed for %s: %s", rec_id, ex)
+    if by_voice:  # keep voice matches even if the AI step below fails
+        save_speakers(uid, folder, mapping)
+        voices.write_meta(folder, meta)
+    if not ai.available("speakers") or len(by_voice) + len(yours) >= len(labels):
+        save_speakers(uid, folder, mapping)
+        voices.write_meta(folder, meta)
+        return {"named": found, "speakers": speaker_labels(rec, folder)}
     if job:
         job["progress"] = "Working out who's speaking…"
     excerpt = transcript_text([{**s, "speaker": f"<{s['label']}>"} for s in raw])[:ai.context_chars("speakers") // 2]
     owner = (rec.get("recorded_by") or {}).get("display_name") or ""
+    known = voices.hints(uid)
+    already = "\n".join(f"<{l}> is {n} (recognised by voice)" for l, n in by_voice.items())
     prompt = (
+        (known + "\n\n" if known else "") + (already + "\n\n" if already else "") + 
         "Each speaker in this transcript is shown as <LABEL>. Work out each speaker's real name from the "
         "conversation: people addressing each other, introductions, sign-offs, context. "
         f"The person who made the recording is probably {owner!r} if that name fits.\n"
@@ -373,14 +427,16 @@ async def run_speakers(uid: int, rec_id: str, job: dict | None = None) -> dict:
         "\"evidence\": \"short quote\"}]}. Use null when you aren't reasonably sure; never guess a common name.\n\n"
         f"Labels: {', '.join(l['label'] for l in labels)}\n\n{excerpt}")
     data = await ai.generate_json("speakers", prompt)
-    mapping = dict(speaker_map(folder))
-    found = {}
     for s in (data.get("speakers") if isinstance(data, dict) else data) or []:
         if isinstance(s, dict) and s.get("name") and float(s.get("confidence") or 0) >= 0.6 and str(s.get("label")):
-            if str(s["label"]) not in mapping:  # never overwrite a name the user set
-                mapping[str(s["label"])] = s["name"]
-            found[str(s["label"])] = s["name"]
+            label = str(s["label"])
+            if label in yours or label in by_voice:  # never overwrite your names or voice matches
+                continue
+            mapping[label] = s["name"]
+            meta[label] = {"source": "ai", "score": round(float(s.get("confidence") or 0), 2)}
+            found[label] = s["name"]
     save_speakers(uid, folder, mapping)
+    voices.write_meta(folder, meta)
     return {"named": found, "speakers": speaker_labels(rec, folder)}
 
 
@@ -910,7 +966,9 @@ async def _post_sync(uid: int, rec_id: str):
     _, folder, rec, segs = load(u, rec_id)
     if not segs:
         return
-    if s["auto_speakers"] and ai.available("speakers") and not is_processed(uid, rec_id, "speakers"):
+    from .voices import available as voice_ok
+    if s["auto_speakers"] and (ai.available("speakers") or (voice_ok() and s.get("voice_id", True))) \
+            and not is_processed(uid, rec_id, "speakers"):
         mark_processed(uid, rec_id, "speakers")
         try:
             await run_speakers(uid, rec_id)

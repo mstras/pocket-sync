@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.5.6 — 2026-12-16
+
+### Added
+- **People and voice recognition.** Naming a speaker adds them to your People list and saves a voiceprint from the recording's audio. New recordings are compared against the voices you know, so people are named even when nobody says their name. Runs on the server's CPU with a small speaker-recognition model (CAM++); nothing leaves the server.
+- **People as AI hints.** The AI gets your People list (with your notes) when naming speakers, so it uses the right spellings and tells people apart better.
+- **How each speaker was named** is shown on the speaker chips: **VOICE 92%** or **AI**. Names you type are never changed; correcting a match teaches the voice.
+- **Settings → People & voices:** add notes, rename or merge people, forget a voice, remove a person, turn voice recognition off for yourself, and learn voices from speakers you've already named.
+- Speaker name boxes suggest people you already know.
+- New `.env` settings: `VOICE_ID` (default `true`) and `VOICE_THRESHOLD` (default `0.65`).
+
+### Changed
+- **Name with AI** is now **Identify speakers** (voices first, then the AI).
+- The image is about 90 MB larger (voice model and audio libraries).
+
 ## v1.5.5 — 2026-12-16
 
 ### Fixed
