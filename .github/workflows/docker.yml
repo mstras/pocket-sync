@@ -65,7 +65,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:18080/mcp)" = 401
           # Voice recognition: model present, and it can turn a second of audio into a voiceprint
           docker exec ps python -c "
-          import numpy as np; from app import voices
+          import numpy as np; from app import main, voices
           assert voices.available(), voices.status()
           e = voices.embed((np.random.default_rng(0).standard_normal(16000 * 3) * 0.1).astype('float32'))
           assert e and len(e) > 100, e; print('voice model OK, dim', len(e))"
