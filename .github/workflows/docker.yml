@@ -25,8 +25,14 @@ jobs:
           pip install -r requirements.txt
           DATA_DIR=$RUNNER_TEMP/data python -c "import app.main"
 
+      # Pull build tools and the base image from Google's Docker Hub mirror: GitHub's shared runners
+      # often hit Docker Hub's anonymous rate limit (HTTP 429).
       - uses: docker/setup-qemu-action@v3
+        with:
+          image: mirror.gcr.io/tonistiigi/binfmt:latest
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
@@ -42,6 +48,7 @@ jobs:
           context: .
           load: true
           tags: pocket-sync:ci
+          build-args: PYTHON_IMAGE=mirror.gcr.io/library/python:3.12-slim
           cache-from: type=gha
 
       - name: Smoke test with a root-owned data folder
@@ -99,6 +106,8 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: VERSION=${{ steps.ver.outputs.version || steps.meta.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.ver.outputs.version || steps.meta.outputs.version }}
+            PYTHON_IMAGE=mirror.gcr.io/library/python:3.12-slim
           cache-from: type=gha
           cache-to: type=gha,mode=max
