@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.5 — 2026-12-16
+
+### Fixed
+- Swiping a recording left showed “undefined Delete” instead of a trash icon and “Delete”.
+
 ## v1.5.4 — 2026-12-16
 
 ### Added

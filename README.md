@@ -336,7 +336,7 @@ Settings → **About** shows which version you're running. For admins, Pocket Li
 - shows a dot on your avatar and on **About**, and "x.y.z available" at the bottom of the Settings menu;
 - shows the release notes, with a link to the release on GitHub and a **Check now** button.
 
-To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.4`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
+To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.5`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
 
 The check is one anonymous request to `api.github.com`; nothing about your server or recordings is sent. Turn it off with `UPDATE_CHECK=false` in `.env`. Regular users see the version, but not update notices, since only an admin can update.
 
@@ -413,7 +413,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.4`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.5`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 

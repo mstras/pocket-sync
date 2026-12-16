@@ -644,7 +644,8 @@ PF.settings?.().then?.(s => { if (s) PF.swipeCfg = { left: s.swipe_left || "dele
     s.it.style.transform = `translateX(${s.dx}px)`;
     const past = Math.abs(s.dx) > w * 0.35;
     s.bg.className = `swipebg ${a || "none"} ${dx > 0 ? "right" : "left"}${past ? " past" : ""}`;
-    s.bg.innerHTML = a ? `<span>${I[a]}${LABEL[a]}</span>` : "";
+    const icon = { archive: I.archive, unarchive: I.unarchive, delete: I.trash }[a] || "";
+    s.bg.innerHTML = a ? `<span>${icon}${LABEL[a]}</span>` : "";
   }, { passive: false });
   const end = () => {
     if (!s) return; const { it, bg, dx, mode, t } = s; s = null;
