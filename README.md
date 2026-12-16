@@ -11,6 +11,7 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 ## What's new in 1.5.4
 
 - **Swipe to archive or delete**, like Gmail. On a phone or tablet, swipe a recording right to archive it or left to delete it, with Undo. Choose what each direction does in Settings → Account.
+- **Share links.** Share a recording's summary, action items, transcript and audio as a read-only web page that anyone with the link can open, no sign-in. Choose what it shows and how long it works, and turn it off any time. See [Sharing a recording](#sharing-a-recording).
 - **Archive.** Archived recordings leave the library list but stay searchable and keep everything. Find them under **Archived** at the bottom of the list. There's also an Archive button on each recording and in Select mode. See [Archiving and swiping](#archiving-and-swiping).
 
 ## What's new in 1.5.3
@@ -108,6 +109,10 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 |---|---|
 | <img src="docs/mockups/desktop-claude-connector-light.png" alt="Claude connector settings"> | <img src="docs/mockups/desktop-trash-light.png" alt="Trash"> |
 
+| Share a recording | The shared page |
+|---|---|
+| <img src="docs/mockups/desktop-share-dialog-light.png" alt="Share dialog"> | <img src="docs/mockups/desktop-shared-page-light.png" alt="A shared recording"> |
+
 | Settings | About and updates |
 |---|---|
 | <img src="docs/mockups/desktop-settings-light.png" alt="Settings"> | <img src="docs/mockups/desktop-about-light.png" alt="About: version and update available"> |
@@ -134,9 +139,9 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 | --- | --- | --- | --- |
 | <img src="docs/mockups/phone-settings-light.png" alt="Settings — light" width="180"> | <img src="docs/mockups/phone-settings-dark.png" alt="Settings — dark" width="180"> | <img src="docs/mockups/phone-claude-connector-light.png" alt="Claude connector" width="180"> | <img src="docs/mockups/phone-trash-light.png" alt="Trash" width="180"> |
 
-| Swipe to archive | Archived | |
+| Swipe to archive | Archived | Shared page (dark) |
 | --- | --- | --- |
-| <img src="docs/mockups/phone-swipe-light.png" alt="Swiping a recording to archive it" width="240"> | <img src="docs/mockups/phone-archived-light.png" alt="Archived recordings" width="240"> | |
+| <img src="docs/mockups/phone-swipe-light.png" alt="Swiping a recording to archive it" width="240"> | <img src="docs/mockups/phone-archived-light.png" alt="Archived recordings" width="240"> | <img src="docs/mockups/phone-shared-page-dark.png" alt="A shared recording on a phone" width="240"> |
 
 | Uploaded recording | Share from your phone | About and updates |
 | --- | --- | --- |
@@ -160,6 +165,20 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 - **Highlights** (top nav): your Daily Highlights by day. **Write highlights** makes today's or yesterday's on demand.
 - **Export:** PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON or the original audio, with or without the transcript.
 - **Send:** one task per action item (Todoist, Google Tasks, Linear, Asana, ClickUp), or one page per recording with the summary and a checklist (Notion, Google Keep).
+
+### Sharing a recording
+
+**Share** on a recording makes a link to a read-only page that anyone with the link can open, without signing in, for example to send a meeting summary to someone who was there.
+
+1. Open the recording and tap **Share**.
+2. Choose what the page shows: **Summary** (pick which one if you have several), **Action items**, **Transcript** and **Audio**. Clicking a time in the transcript plays the audio from there.
+3. Choose how long the link works: **1 day**, **7 days**, **30 days** or **No expiry**, then **Create link**. It's copied for you, and on a phone **Share…** opens the share sheet.
+
+- The page shows the recording as it is now, so renaming a speaker or writing a new summary updates it.
+- **Turn off** a link in the Share dialog, or see all your links, with view counts, in **Settings → Shared links**.
+- Links stop working while the recording is in Trash, start again if you restore it, and are removed when it's deleted for good.
+- The page only shows that one recording. It can't be used to reach anything else, and it asks search engines not to index it.
+- Links use the public address from **Settings → Server** if set. Behind Pangolin or another sign-in proxy, let `/s/` through without sign-in (see below).
 
 ### Archiving and swiping
 
@@ -257,10 +276,11 @@ If your proxy asks you to sign in before you reach Pocket Library, the Shortcut 
 | Path | Used by |
 |---|---|
 | `/api/upload` | iPhone Shortcut, HTTP Shortcuts |
+| `/s/` | Share links |
 | `/mcp` | Claude connector |
 | `/webhook` | Pocket's webhook |
 
-In **Pangolin**: open the resource → **Rules**, turn rules on, and add a rule with action **Bypass Auth**, match **Path**, value `/api/upload` (and the same for the others you use).
+In **Pangolin**: open the resource → **Rules**, turn rules on, and add a rule with action **Bypass Auth**, match **Path**, value `/api/upload` (and the same for `/s/` and the others you use).
 
 ### Android: install the app
 
@@ -441,6 +461,7 @@ Everything the app does goes through a JSON API that you can call yourself with 
 |---|---|
 | Recordings | `GET /api/recordings` (`q`, `tag`, `speaker`, `date_from`, `date_to`), `GET /api/recordings/{id}`, `GET …/audio`, `POST …/sync`, `POST …/gemini`, `DELETE /api/recordings/{id}`, `POST /api/recordings/delete` (`ids`) |
 | Uploads | `POST /api/upload` (multipart `file`, optional `title`, `recorded_at`; session with `X-Pocket-Upload: 1`, or `Authorization: Bearer psk_…` upload token), `POST /share-target` (Android), `POST …/transcribe` |
+| Share links | `GET`/`POST /api/recordings/{id}/shares` (`parts`, `expires` 1/7/30/never, `summary_key`), `GET /api/shares`, `DELETE /api/shares/{id}`; public page `/s/{token}` |
 | Archive | `POST /api/recordings/{id}/archive`, `DELETE /api/recordings/{id}/archive`, `POST /api/recordings/archive` (`ids`, `archived`), `GET /api/recordings?archived=1` |
 | Trash | `GET /api/trash`, `POST /api/trash/{id}/restore`, `DELETE /api/trash/{id}`, `DELETE /api/trash` (empty), `POST /api/trash/{id}/resync` |
 | Summaries | `GET /api/templates`, `POST/PUT/DELETE /api/templates[/{id}]`, `GET/POST …/summaries`, `DELETE …/summaries/{template}` |

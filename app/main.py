@@ -528,6 +528,8 @@ async def lifespan(_: FastAPI):
     init_trash_tables()
     from .archive import init_archive_tables
     init_archive_tables()
+    from .shares import init_share_tables
+    init_share_tables()
     bootstrap()
     build_index()
     from .uploads import resume_pending
@@ -884,6 +886,7 @@ from . import trash as _trash  # noqa: E402
 from . import uploads as _uploads  # noqa: E402
 from . import updates as _updates  # noqa: E402
 from . import archive as _archive  # noqa: E402
+from . import shares as _shares  # noqa: E402
 
 app.include_router(_features.router)
 app.include_router(_delivery.router)
@@ -893,6 +896,7 @@ app.include_router(_trash.router)
 app.include_router(_uploads.router)
 app.include_router(_updates.router)
 app.include_router(_archive.router)
+app.include_router(_shares.router)
 app.add_middleware(_connector.MCPGate)  # /mcp → read-only MCP server for Claude
 
 

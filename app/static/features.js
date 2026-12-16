@@ -11,6 +11,7 @@ const I = {
   chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
   lib: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>',
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>',
   archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg>',
   unarchive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M12 17v-5m-2.5 2.5L12 12l2.5 2.5"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
@@ -160,6 +161,10 @@ PF.decorateDetail = async (d) => {
     ${d.has_audio ? `<button data-v="audio">Audio<small>original</small></button>` : ""}<button data-v="json">Raw data<small>.json</small></button>
     <hr><label><input type="checkbox" id="exTr" checked> Include transcript</label>`,
     (fmt, b, m) => { const tr = m.querySelector("#exTr")?.checked ? 1 : 0; location.href = `/api/recordings/${enc(d.id)}/export/${fmt}?transcript=${tr}`; });
+  const shr = document.createElement("span"); shr.className = "menuwrap";
+  shr.innerHTML = `<button class="iconbtn" title="Share a link" aria-label="Share a link">${I.link}<span class="lbl">Share</span></button>`;
+  acts.appendChild(shr);
+  shr.firstChild.onclick = () => PF.shareDialog(d);
   const arc = document.createElement("span"); arc.className = "menuwrap";
   arc.innerHTML = `<button class="iconbtn" title="${d.archived ? "Move to library" : "Archive"}" aria-label="${d.archived ? "Move to library" : "Archive"}">${d.archived ? I.unarchive : I.archive}</button>`;
   acts.appendChild(arc);
@@ -517,6 +522,63 @@ PF.renderShare = async (fresh) => {
     await api(`/api/tokens/${b.dataset.revoke}`, { method: "DELETE" }); toast("Token revoked"); PF.renderShare(); });
 };
 
+/* ---------------- share links */
+const PART_LABEL = { summary: "Summary", actions: "Action items", transcript: "Transcript", audio: "Audio" };
+const expText = l => l.expired ? "Expired" : l.expires_at ? `Until ${new Date(l.expires_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "No expiry";
+const linkRow = (l, withTitle) => `<li data-sid="${l.id}"><span class="nm"><b>${withTitle ? esc(l.title) : esc(l.parts.map(p => PART_LABEL[p]).join(" · "))}</b>
+    <small>${withTitle ? esc(l.parts.map(p => PART_LABEL[p]).join(" · ")) + " · " : ""}${esc(expText(l))} · ${l.views} view${l.views === 1 ? "" : "s"}${l.last_viewed ? ", last " + esc(ago(l.last_viewed)) : ""}</small></span>
+    <span class="acts">${l.active ? `<button class="btn ghost" data-copy="${esc(l.url)}">Copy</button>` : ""}<button class="btn danger" data-off="${l.id}">${l.active ? "Turn off" : "Remove"}</button></span></li>`;
+function wireLinkRows(root, after) {
+  root.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast("Link copied"); } catch { prompt("Copy this link:", b.dataset.copy); } });
+  root.querySelectorAll("[data-off]").forEach(b => b.onclick = async () => {
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; }
+    await api(`/api/shares/${b.dataset.off}`, { method: "DELETE" }); toast("Link turned off"); after(); });
+}
+PF.shareDialog = async (d) => {
+  document.getElementById("shareDlg")?.remove();
+  const wrap = document.createElement("div"); wrap.id = "shareDlg"; wrap.className = "pmodal";
+  wrap.innerHTML = `<div class="pmodal-card" role="dialog" aria-modal="true" aria-label="Share"><div class="pmodal-h"><h3>Share “${esc(d.title)}”</h3><button class="x" aria-label="Close">×</button></div><div class="pmodal-b">${working("Loading…")}</div></div>`;
+  document.body.appendChild(wrap);
+  const close = () => wrap.remove();
+  wrap.onclick = e => { if (e.target === wrap) close(); }; wrap.querySelector(".x").onclick = close;
+  const body = wrap.querySelector(".pmodal-b");
+  const draw = async (fresh) => {
+    const S = await api(`/api/recordings/${enc(d.id)}/shares`);
+    const can = { summary: S.summaries.length > 0, actions: true, transcript: S.has_transcript, audio: S.has_audio };
+    const def = { summary: can.summary, actions: true, transcript: !can.summary && can.transcript, audio: false };
+    body.innerHTML = `
+      ${fresh ? `<div class="newlink"><b>Link ready</b><span>Anyone with this link can open it, no sign-in needed.</span>
+        <div class="copy"><code>${esc(fresh.url)}</code><button data-copy="${esc(fresh.url)}">Copy</button></div>
+        ${navigator.share ? `<div class="rowbtns"><button class="btn" id="natShare">Share…</button></div>` : ""}</div>` : ""}
+      <p class="help" style="margin-top:0">Make a link to a read-only page for this recording. Anyone with the link can open it without signing in.</p>
+      <div class="parts">${Object.keys(PART_LABEL).map(p => `<label class="chk${can[p] ? "" : " off"}"><input type="checkbox" value="${p}" ${can[p] && def[p] ? "checked" : ""} ${can[p] ? "" : "disabled"}>
+        <span>${PART_LABEL[p]}${can[p] ? "" : ` <small>(${p === "audio" ? "no audio" : p === "summary" ? "no summary yet" : "no transcript yet"})</small>`}</span></label>`).join("")}</div>
+      ${S.summaries.length > 1 ? `<label class="field"><span>Which summary</span><select id="shSum">${S.summaries.map(s => `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join("")}</select></label>` : ""}
+      <div class="field"><span>Link works for</span><div class="segctl" id="shExp">${[["1", "1 day"], ["7", "7 days"], ["30", "30 days"], ["never", "No expiry"]].map(([v, l]) => `<button data-v="${v}" aria-pressed="${v === "7"}">${l}</button>`).join("")}</div></div>
+      <div class="rowbtns"><button class="btn" id="shMake">Create link</button></div>
+      <p class="help small">The page shows the recording as it is now, so later changes (speaker names, a new summary) show up too. Turn a link off any time.${S.public_url_set ? "" : " Links use the address you're on now; an admin can set the public address in Settings → Server."} Behind Pangolin or another sign-in proxy? Let <code>/s/</code> through without sign-in.</p>
+      ${S.links.length ? `<h4 class="lh">Links for this recording</h4><ul class="users links">${S.links.map(l => linkRow(l, false)).join("")}</ul>` : ""}`;
+    let exp = "7";
+    body.querySelectorAll("#shExp button").forEach(b => b.onclick = () => { exp = b.dataset.v; body.querySelectorAll("#shExp button").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+    $("#shMake").onclick = async () => {
+      const parts = [...body.querySelectorAll(".parts input:checked")].map(i => i.value);
+      if (!parts.length) return toast("Choose at least one thing to share");
+      try { const r = await api(`/api/recordings/${enc(d.id)}/shares`, jsonOpts("POST", { parts, expires: exp, summary_key: $("#shSum")?.value }));
+        try { await navigator.clipboard.writeText(r.url); toast("Link created and copied"); } catch { toast("Link created"); }
+        draw(r); } catch (err) { toast(err.message); } };
+    const ns = $("#natShare"); if (ns) ns.onclick = () => navigator.share({ title: d.title, url: fresh.url }).catch(() => {});
+    wireLinkRows(body, () => draw());
+  };
+  draw();
+};
+PF.renderLinks = async () => {
+  const box = $("#linksBody"); if (!box) return;
+  const L = await api("/api/shares");
+  box.innerHTML = L.links.length ? `<ul class="users links">${L.links.map(l => linkRow(l, true)).join("")}</ul>`
+    : `<p class="help">No shared links yet. Use <b>Share</b> on a recording to make one.</p>`;
+  wireLinkRows(box, PF.renderLinks);
+};
+
 /* ---------------- archive + swipe */
 PF.archive = async (ids, on, title) => {
   try {
@@ -674,6 +736,7 @@ const SET_GROUPS = [
   { id: "email", label: "Email & highlights", icon: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>' },
   { id: "apps", label: "Task & notes apps", icon: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>' },
   { id: "phone", label: "Share from your phone", icon: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>' },
+  { id: "links", label: "Shared links", icon: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>' },
   { id: "claude", label: "Claude connector", icon: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>' },
   { head: "Admin", admin: true },
   { id: "users", label: "Users", admin: true, icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 4.5a3.5 3.5 0 0 1 0 7M18 15c2 .6 3.3 2.2 3.8 5"/>' },
@@ -706,6 +769,7 @@ PF.showSetGroup = (g) => {
   $("#setPaneTitle").textContent = SET_GROUPS.find(x => x.id === g)?.label || "";
   $("#setBody").scrollTop = 0;
   if (g === "about") PF.renderAbout(false);
+  if (g === "links") PF.renderLinks();
 };
 PF.wireSettingsFrame = () => {
   document.querySelectorAll("#setWrap .setlink").forEach(b => b.onclick = () => PF.showSetGroup(b.dataset.g));
@@ -783,6 +847,9 @@ PF.renderSettings = async (me) => {
   <section class="sec" data-g="claude" id="claudeSec"><h4>Claude connector</h4>
     <p class="help">Let Claude search your recordings: ask “what did Dana say about EPD last week?” in any Claude chat. Claude gets <b>read-only</b> access to <b>your</b> library only, with the token you create here.</p>
     <div id="claudeBody">${working("Loading…")}</div></section>
+  <section class="sec" data-g="links"><h4>Shared links</h4>
+    <p class="help">Links you've made with <b>Share</b> on a recording. Anyone with a link can open that recording's page until it expires or you turn it off.</p>
+    <div id="linksBody">${working("Loading…")}</div></section>
   <section class="sec" data-g="phone" id="shareSec"><h4>Share from your phone</h4>
     <p class="help">Send audio from any app on your phone (voice memos, WhatsApp voice notes, other recorders) to Pocket Library. It's transcribed with Gemini automatically and then treated like any other recording. Uploads stay on this server; they aren't added to your Pocket account.</p>
     <div id="shareBody">${working("Loading…")}</div></section>
@@ -810,6 +877,7 @@ PF.renderSettings = async (me) => {
   wireIntegs();
   PF.renderConnector();
   PF.renderShare();
+  if (PF.setGroup === "links") PF.renderLinks();
   if (me.is_admin) PF.renderAdmin();
 };
 PF.renderConnector = async (fresh) => {

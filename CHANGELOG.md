@@ -1,13 +1,16 @@
 # Changelog
 
-## v1.5.4 — 2026-12-15
+## v1.5.4 — 2026-12-16
 
 ### Added
+- **Share links.** **Share** on a recording makes a read-only page that anyone with the link can open without signing in. Choose what it shows (summary, action items, transcript, audio) and how long it works (1 day, 7 days, 30 days, no expiry). Clicking a time in the transcript plays the audio from there; the page has light and dark modes.
+- **Settings → Shared links** lists every link with its view count; turn one off any time. Links stop working while a recording is in Trash and are removed when it's deleted for good.
 - **Swipe to archive or delete**, like Gmail. On a phone or tablet, swipe a recording in the list right to archive it or left to delete it (to Trash). The colour and icon show what will happen; a short swipe springs back, and every swipe can be undone.
 - **Swipe actions** in Settings → Account: choose Archive, Delete or Nothing for each direction.
 - **Archive.** Archived recordings leave the library list but keep everything, still turn up in search (marked ARCHIVED), and are still used by Ask, Highlights, exports and the Claude connector.
 - **Archived view**, opened from **Archived · N** at the bottom of the list. Swiping right there, or **Move to library**, brings a recording back.
 - **Archive button** on each recording, and **Archive / Move to library** in Select mode.
+- API: `/api/recordings/{id}/shares`, `/api/shares`; public pages at `/s/{token}`.
 - API: `POST /api/recordings/{id}/archive`, `DELETE /api/recordings/{id}/archive`, `POST /api/recordings/archive`, `GET /api/recordings?archived=1`.
 
 ### Changed
