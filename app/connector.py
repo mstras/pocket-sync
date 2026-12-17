@@ -52,9 +52,9 @@ def token_user(token: str | None, scope: str = "connector") -> dict | None:
     if not token or not token.startswith("psk_"):
         return None
     with db() as c:
-        row = c.execute("SELECT id, user_id FROM api_tokens WHERE token_hash=? AND COALESCE(scope,'connector')=?",
+        row = c.execute("SELECT id, user_id, expires_at FROM api_tokens WHERE token_hash=? AND COALESCE(scope,'connector')=?",
                         (_hash(token), scope)).fetchone()
-        if not row:
+        if not row or (row["expires_at"] and row["expires_at"] < datetime.now(timezone.utc).isoformat()):
             return None
         c.execute("UPDATE api_tokens SET last_used=? WHERE id=?", (datetime.now(timezone.utc).isoformat(), row["id"]))
     return get_user(row["user_id"])
@@ -113,6 +113,8 @@ async def api_token_delete(request: Request, tid: int):
     u = require_user(request)
     with db() as c:
         c.execute("DELETE FROM api_tokens WHERE id=? AND user_id=?", (tid, u["id"]))
+    from .oauth import forget_token
+    forget_token(tid)  # a connected Claude app can't renew it either
     return {"ok": True}
 
 # ---------------------------------------------------------------- MCP server
@@ -330,10 +332,15 @@ class MCPGate:
         if scope["type"] == "http" and scope["path"].rstrip("/") == "/mcp":
             headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
             if scope["method"] != "OPTIONS" and not token_user(bearer(headers)):
-                body = json.dumps({"error": "unauthorized", "message": "Send Authorization: Bearer <token>. Create a "
-                                   "token in Pocket Library → Settings → Claude connector."}).encode()
+                body = json.dumps({"error": "unauthorized", "message": "Connect from Claude (it signs in with OAuth), "
+                                   "or send Authorization: Bearer <token> from Settings → Claude connector."}).encode()
+                # Tell Claude where to sign in (RFC 9728), so adding the connector by URL works.
+                from .delivery import public_url
+                proto = headers.get("x-forwarded-proto") or ("https" if scope.get("scheme") == "https" else "http")
+                base = public_url() or f"{proto}://{headers.get('x-forwarded-host') or headers.get('host', 'localhost')}"
+                meta = f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource", scope="library:read"'
                 await send({"type": "http.response.start", "status": 401,
-                            "headers": [(b"content-type", b"application/json")]})
+                            "headers": [(b"content-type", b"application/json"), (b"www-authenticate", meta.encode())]})
                 await send({"type": "http.response.body", "body": body})
                 return
             scope = {**scope, "path": "/mcp", "raw_path": b"/mcp"}

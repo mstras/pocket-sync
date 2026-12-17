@@ -31,6 +31,7 @@ button{width:100%;height:46px;margin-top:10px;border:0;border-radius:10px;backgr
   <p>Your recordings, stored on this server.</p>
   <input type="text" name="username" placeholder="Username" autofocus autocomplete="username" autocapitalize="none" spellcheck="false" required>
   <input type="password" name="password" placeholder="Password" autocomplete="current-password" required style="margin-top:10px">
+  <input type="hidden" name="next" id="next">
   <button type="submit">Sign in</button>
   <div class="err" id="err">Wrong username or password.</div>
 </form>
@@ -38,6 +39,12 @@ button{width:100%;height:46px;margin-top:10px;border:0;border-radius:10px;backgr
 const e=document.getElementById("err");
 if (location.search.includes("error=locked")) { e.textContent="Too many attempts. Try again in 10 minutes."; e.classList.add("on") }
 else if (location.search.includes("error")) e.classList.add("on");
+// Come back to the page that sent you here (for example, approving Claude's access).
+const nx = new URLSearchParams(location.search).get("next");
+if (nx && nx.startsWith("/") && !nx.startsWith("//")) {
+  document.getElementById("next").value = nx;
+  if (nx.startsWith("/oauth/")) document.querySelector("form p").textContent = "Sign in to connect Claude to your recordings.";
+}
 </script>
 </body>
 </html>

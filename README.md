@@ -8,6 +8,10 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 
 ![Desktop — summary](docs/mockups/desktop-summary-light.png)
 
+## What's new in 1.5.7
+
+- **Connect Claude in one step.** Add Pocket Library as a custom connector in the Claude app or claude.ai, tap **Connect**, and approve. No token to copy. See [Use your recordings in Claude](#use-your-recordings-in-claude).
+
 ## What's new in 1.5.6
 
 - **Pocket Library remembers people.** When you name a speaker, it learns who they are and what they sound like. New recordings are checked against the voices you know, so people are named even when nobody says their name, and the AI gets your People list as hints for everyone else. Voiceprints are made and kept on your server. See [People and voice recognition](#people-and-voice-recognition).
@@ -303,7 +307,7 @@ If your proxy asks you to sign in before you reach Pocket Library, the Shortcut 
 |---|---|
 | `/api/upload` | iPhone Shortcut, HTTP Shortcuts |
 | `/s/` | Share links |
-| `/mcp` | Claude connector |
+| `/mcp`, `/oauth/*`, `/.well-known/*` | Claude connector |
 | `/webhook` | Pocket's webhook |
 
 In **Pangolin**: open the resource → **Rules**, turn rules on, and add a rule with action **Bypass Auth**, match **Path**, value `/api/upload` (and the same for `/s/` and the others you use).
@@ -362,7 +366,7 @@ Settings → **About** shows which version you're running. For admins, Pocket Li
 - shows a dot on your avatar and on **About**, and "x.y.z available" at the bottom of the Settings menu;
 - shows the release notes, with a link to the release on GitHub and a **Check now** button.
 
-To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.6`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
+To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.7`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
 
 The check is one anonymous request to `api.github.com`; nothing about your server or recordings is sent. Turn it off with `UPDATE_CHECK=false` in `.env`. Regular users see the version, but not update notices, since only an admin can update.
 
@@ -401,16 +405,23 @@ Turn on **Send automatically** on any app to send new recordings' action items (
 
 Pocket Library includes a **read-only MCP server** at `/mcp`, so Claude can search and read your recordings in any chat: “what did Dana say about EPD repurchase last week?”, “list everything I committed to in November”, “summarise my calls with Westfield”.
 
-1. In Pocket Library, open **Settings → Claude connector**, create a token and copy it. It's shown only once.
-2. In Claude, open **Settings → Connectors → Add custom connector**. Name it *Pocket Library* and paste the connector URL (for example `https://pocket.example.com/mcp`).
-3. For sign-in choose none, and under **Request headers** add `Authorization` with the value `Bearer psk_…` (your token).
-4. Turn the connector on in a chat.
+**In the Claude app (iPhone, Android, desktop) or claude.ai:**
+
+1. In Claude, open **Settings → Connectors → Add custom connector**. Name it *Pocket Library* and paste the connector URL from **Settings → Claude connector** in Pocket Library (for example `https://pocket.example.com/mcp`). Tap **Add**.
+2. Tap **Connect**. A Pocket Library page opens: sign in if asked, then tap **Allow**.
+3. Turn the connector on in a chat.
+
+Claude signs in with OAuth: it registers itself, you approve read-only access once, and it renews its own sign-in. Connected apps are listed in **Settings → Claude connector**, where **Disconnect** cuts them off immediately.
+
+**Claude Code, Claude Desktop's config file, or other MCP apps** that take a fixed token: in **Settings → Claude connector → Claude Code, Claude Desktop config, or other MCP apps**, create a token and send it as the header `Authorization: Bearer psk_…`.
+
+**Behind Pangolin, Authelia or Cloudflare Access?** Claude's servers must reach `/mcp`, `/oauth/*` and `/.well-known/*` without your proxy's sign-in; Pocket Library checks its own tokens there. If Claude says *"Couldn't register with the sign-in service"*, this is almost always why.
 
 **Tools Claude gets:** `search_recordings` (full-text search with date, tag and speaker filters), `list_recordings`, `get_recording` (summaries, action items and transcript), `get_transcript` (paged), `get_action_items` (across recordings), `get_daily_highlights` and `library_overview`. Every tool is read-only: Claude can't change, send or delete anything.
 
 **Requirements and safety**
 - Claude connects from Anthropic's cloud, so `/mcp` must be reachable from the internet over **HTTPS on the standard port** through your reverse proxy. Set the public URL under Settings → Server so the right address is shown.
-- Each token only sees its owner's library. Revoke a token in Settings and it stops working immediately. Tokens are stored as SHA-256 hashes.
+- Each connection only sees its owner's library. Disconnect or revoke in Settings and it stops working immediately. Tokens are stored as SHA-256 hashes; tokens from Claude's sign-in last 24 hours and are renewed by Claude.
 - Results include links back into Pocket Library, so Claude can point you to the exact recording.
 - Other MCP clients (Claude Code, Claude Desktop, any MCP-compatible tool) can use the same URL and header.
 
@@ -439,7 +450,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.6`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.7`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 

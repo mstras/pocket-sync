@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.5.7 — 2026-12-17
+
+### Fixed
+- **Claude couldn't connect** ("Couldn't register with the sign-in service"). Claude's apps sign in to connectors with OAuth, which Pocket Library didn't offer.
+
+### Added
+- **OAuth sign-in for the Claude connector.** Add the connector URL in the Claude app or claude.ai and tap **Connect**. Claude registers itself, a Pocket Library page asks you to sign in and **Allow** read-only access, and Claude renews its own sign-in. Includes discovery (RFC 9728 and 8414), dynamic client registration (RFC 7591), PKCE (S256 only) and refresh-token rotation.
+- **Connected apps** in Settings → Claude connector, each with **Disconnect**. Fixed tokens for Claude Code and Claude Desktop config are still there, under their own heading.
+- Signing in now returns you to the page that sent you there.
+
 ## v1.5.6 — 2026-12-16
 
 ### Added

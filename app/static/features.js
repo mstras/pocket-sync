@@ -891,7 +891,7 @@ PF.renderSettings = async (me) => {
     <p class="help">Send action items to your task app, or a summary page to your notes app. Turn on “Send automatically” to do it for every new recording.</p>
     <div id="integList">${P.map(p => integCard(p)).join("")}</div></section>
   <section class="sec" data-g="claude" id="claudeSec"><h4>Claude connector</h4>
-    <p class="help">Let Claude search your recordings: ask “what did Dana say about EPD last week?” in any Claude chat. Claude gets <b>read-only</b> access to <b>your</b> library only, with the token you create here.</p>
+    <p class="help">Let Claude search your recordings: ask “what did Dana say about EPD last week?” in any Claude chat. Claude gets <b>read-only</b> access to <b>your</b> library only, and you approve it once.</p>
     <div id="claudeBody">${working("Loading…")}</div></section>
   <section class="sec" data-g="people"><h4>People &amp; voices</h4>
     <p class="help">When you name a speaker, Pocket Library remembers the person and learns their voice. New recordings are checked against the voices you know, and the AI is given this list as hints, so people get named even when nobody says their name. Voiceprints are made and kept on this server only.</p>
@@ -937,23 +937,30 @@ PF.renderConnector = async (fresh) => {
   box.innerHTML = `
     <div class="field"><span>Connector URL</span><div class="copy"><code>${esc(T.mcp_url)}</code><button data-copy="${esc(T.mcp_url)}">Copy</button></div></div>
     ${local ? `<p class="help" style="color:var(--accent)">Claude connects from Anthropic's cloud, so this must be a public <b>https</b> address on the standard port. An admin can set the public address in Settings → Server.</p>` : ""}
-    ${fresh ? `<div class="newsum"><b style="font-size:14px">Your new token. Copy it now; it won't be shown again.</b>
-      <div class="copy" style="margin-top:8px"><code>${esc(fresh)}</code><button data-copy="${esc(fresh)}">Copy</button></div>
-      <p class="desc">Header to add in Claude: <code>Authorization</code> = <code>Bearer ${esc(fresh.slice(0, 10))}…</code></p></div>` : ""}
+    <h5 class="sub">Claude app and claude.ai</h5>
     <ol class="steps">
-      <li>In Claude, open <b>Settings → Connectors</b> and choose <b>Add custom connector</b>.</li>
-      <li>Name it <b>Pocket Library</b> and paste the connector URL above.</li>
-      <li>For sign-in choose none, and under <b>Request headers</b> add <code>Authorization</code> with the value <code>Bearer</code>, a space, and your token.</li>
+      <li>In Claude, open <b>Settings → Connectors</b> and tap <b>Add custom connector</b>.</li>
+      <li>Name it <b>Pocket Library</b>, paste the connector URL above, and tap <b>Add</b>.</li>
+      <li>Tap <b>Connect</b>. A Pocket Library page opens: sign in if asked, then tap <b>Allow</b>.</li>
       <li>Turn the connector on in a chat and ask about your recordings.</li></ol>
-    <ul class="users">${T.tokens.filter(t => t.scope !== "upload").map(t => `<li data-tid="${t.id}"><span class="av">${I.spark}</span><span class="nm"><b>${esc(t.name)} <span class="badge">…${esc(t.hint)}</span></b>
-      <small>Created ${esc(ago(t.created_at))} · ${t.last_used ? "last used " + esc(ago(t.last_used)) : "never used"}</small></span>
-      <span class="acts"><button class="btn danger" data-revoke="${t.id}">Revoke</button></span></li>`).join("")}</ul>
-    <div class="inline"><input id="tokName" placeholder="Token name, e.g. Claude" value="Claude"><button class="btn ghost" id="tokMake">Create token</button></div>`;
+    <p class="help small">Claude only gets read access, and renews its own sign-in. Behind Pangolin or another sign-in proxy? Let <code>/mcp</code>, <code>/oauth/*</code> and <code>/.well-known/*</code> through without the proxy's sign-in.</p>
+    ${(() => { const apps = T.tokens.filter(t => t.scope !== "upload" && /\(connected /.test(t.name)), keys = T.tokens.filter(t => t.scope !== "upload" && !/\(connected /.test(t.name));
+      const row = (t, label) => `<li data-tid="${t.id}"><span class="av">${I.spark}</span><span class="nm"><b>${esc(t.name)}${label ? "" : ` <span class="badge">…${esc(t.hint)}</span>`}</b>
+        <small>${label ? "Connected" : "Created"} ${esc(ago(t.created_at))} · ${t.last_used ? "last used " + esc(ago(t.last_used)) : "never used"}</small></span>
+        <span class="acts"><button class="btn danger" data-revoke="${t.id}">${label ? "Disconnect" : "Revoke"}</button></span></li>`;
+      return (apps.length ? `<h4 class="lh">Connected apps</h4><ul class="users">${apps.map(t => row(t, true)).join("")}</ul>` : "")
+        + `<details class="manual"><summary>Claude Code, Claude Desktop config, or other MCP apps (token)</summary>
+          <p class="help">For apps that take a fixed token instead of signing in, create one and send it as the header <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+          ${fresh ? `<div class="newsum"><b style="font-size:14px">Your new token. Copy it now; it won't be shown again.</b>
+            <div class="copy" style="margin-top:8px"><code>${esc(fresh)}</code><button data-copy="${esc(fresh)}">Copy</button></div></div>` : ""}
+          ${keys.length ? `<ul class="users">${keys.map(t => row(t, false)).join("")}</ul>` : ""}
+          <div class="inline"><input id="tokName" placeholder="Token name, e.g. Claude Code" value="Claude Code"><button class="btn ghost" id="tokMake">Create token</button></div></details>`; })()}`;
+  if (fresh) box.querySelector("details.manual").open = true;
   box.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); } catch { toast("Select it and copy"); } });
   $("#tokMake").onclick = async () => { const r = await api("/api/tokens", jsonOpts("POST", { name: $("#tokName").value })); PF.renderConnector(r.token); };
   box.querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
     if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; }
-    await api(`/api/tokens/${b.dataset.revoke}`, { method: "DELETE" }); toast("Token revoked. Claude can no longer use it."); PF.renderConnector(); });
+    await api(`/api/tokens/${b.dataset.revoke}`, { method: "DELETE" }); toast("Disconnected. It can no longer read your recordings."); PF.renderConnector(); });
 };
 function integCard(p) {
   const c = p.config || {};

@@ -9,6 +9,7 @@ Triggers:
 """
 from __future__ import annotations
 
+from urllib.parse import quote
 import asyncio
 import hashlib
 import hmac
@@ -532,6 +533,8 @@ async def lifespan(_: FastAPI):
     init_share_tables()
     from .voices import init_voice_tables
     init_voice_tables()
+    from .oauth import init_oauth_tables
+    init_oauth_tables()
     bootstrap()
     build_index()
     from .uploads import resume_pending
@@ -608,19 +611,21 @@ async def login_page():
 
 
 @app.post("/login")
-async def login(request: Request, username: str = Form(...), password: str = Form(...)):
+async def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("")):
     ip = client_ip(request)
+    nxt = next if next.startswith("/") and not next.startswith("//") else ""
+    keep = f"&next={quote(nxt, safe='')}" if nxt else ""
     recent = [t for t in failed_logins[ip] if t > time.time() - 600]
     failed_logins[ip] = recent
     if len(recent) >= 10:
-        return RedirectResponse("/login?error=locked", status_code=303)
+        return RedirectResponse("/login?error=locked" + keep, status_code=303)
     u = get_user_by_name(username.strip())
     if not u or not check_pw(password, u["pw_hash"]):
         failed_logins[ip].append(time.time())
         await asyncio.sleep(1)
-        return RedirectResponse("/login?error=1", status_code=303)
+        return RedirectResponse("/login?error=1" + keep, status_code=303)
     failed_logins.pop(ip, None)
-    resp = RedirectResponse("/", status_code=303)
+    resp = RedirectResponse(nxt or "/", status_code=303)
     set_session_cookie(resp, request, u)
     return resp
 
@@ -890,6 +895,7 @@ from . import updates as _updates  # noqa: E402
 from . import archive as _archive  # noqa: E402
 from . import shares as _shares  # noqa: E402
 from . import voices as _voices  # noqa: E402
+from . import oauth as _oauth  # noqa: E402
 
 app.include_router(_features.router)
 app.include_router(_delivery.router)
@@ -901,6 +907,7 @@ app.include_router(_updates.router)
 app.include_router(_archive.router)
 app.include_router(_shares.router)
 app.include_router(_voices.router)
+app.include_router(_oauth.router)
 app.add_middleware(_connector.MCPGate)  # /mcp → read-only MCP server for Claude
 
 
