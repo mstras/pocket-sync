@@ -65,6 +65,7 @@ def forget_related(uid: int, rec_id: str):
         c.execute("DELETE FROM chats WHERE user_id=? AND rec_id=?", (uid, rec_id))
         c.execute("DELETE FROM processed WHERE user_id=? AND rec_id=?", (uid, rec_id))
         c.execute("DELETE FROM sent_items WHERE user_id=? AND rec_id=?", (uid, rec_id))
+        c.execute("DELETE FROM custom_titles WHERE user_id=? AND rec_id=?", (uid, rec_id))
     from .shares import forget_shares
     forget_shares(uid, rec_id)
     from .voices import forget_recording
@@ -104,7 +105,7 @@ def restore(u: dict, rec_id: str) -> dict:
         from .uploads import transcribe  # it was deleted before its transcript was ready
         spawn(transcribe(u["id"], rec_id))
     log.info("[%s] restored %s from trash", u["username"], rec_id)
-    return {"id": rec_id, "title": rec.get("title")}
+    return {"id": rec_id, "title": INDEX.get((u["id"], rec_id), {}).get("title") or rec.get("title")}
 
 
 def purge_expired():

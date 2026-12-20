@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.5.8 — 2026-12-19
+
+### Added
+- **Rename a recording.** Tap the title, or the pencil next to it, to give a recording your own name. Enter or clicking away saves; Esc cancels.
+- Your name is stored separately from Pocket's, so a sync or **Re-sync** never overwrites it. **Use Pocket's name** (or the original name, for uploads) puts the original back.
+- The new name is used everywhere: the library list, search, Trash, share pages, emails, exports and the Claude connector. Searching for the original name still finds the recording.
+- API: `PUT /api/recordings/{id}/title`.
+
 ## v1.5.7 — 2026-12-17
 
 ### Fixed

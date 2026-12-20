@@ -84,6 +84,8 @@ def init_db():
         cols = [r[1] for r in c.execute("PRAGMA table_info(recordings)")]
         if cols and "user_id" not in cols:
             c.execute("ALTER TABLE recordings RENAME TO recordings_v1")  # migrated in bootstrap()
+        c.execute("""CREATE TABLE IF NOT EXISTS custom_titles (
+            user_id INTEGER, rec_id TEXT, title TEXT, updated_at TEXT, PRIMARY KEY (user_id, rec_id))""")
         c.execute("""CREATE TABLE IF NOT EXISTS recordings (
             user_id INTEGER NOT NULL, id TEXT NOT NULL, updated_at TEXT, folder TEXT,
             has_audio INTEGER DEFAULT 0, gemini_done INTEGER DEFAULT 0, synced_at TEXT,
@@ -405,18 +407,30 @@ async def poller():
 INDEX: dict[tuple[int, str], dict] = {}
 
 
+def custom_title(uid: int, rec_id: str) -> str | None:
+    """A name you gave the recording. Stored apart from Pocket's data, so syncing never overwrites it."""
+    try:
+        with db() as c:
+            r = c.execute("SELECT title FROM custom_titles WHERE user_id=? AND rec_id=?", (uid, rec_id)).fetchone()
+        return r["title"] if r else None
+    except sqlite3.OperationalError:  # table not created yet (first start)
+        return None
+
+
 def index_folder(uid: int, folder: Path):
     try:
         rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
     except Exception:
         return
+    original = rec.get("title") or "Untitled"
+    mine = custom_title(uid, rec["id"])
     segs = named_segments(rec, folder)
     summary = (folder / "summary.md").read_text(encoding="utf-8") if (folder / "summary.md").exists() else ""
     extra = " ".join(p.read_text(encoding="utf-8") for p in (folder / "summaries").glob("*.md")) \
         if (folder / "summaries").is_dir() else ""
     speakers = sorted({s["speaker"] for s in segs})
     INDEX[(uid, rec["id"])] = {
-        "id": rec["id"], "title": rec.get("title") or "Untitled",
+        "id": rec["id"], "title": mine or original, "original_title": original, "renamed": bool(mine),
         "recording_at": rec.get("recording_at") or rec.get("created_at"),
         "duration": rec.get("duration") or 0, "language": rec.get("language"),
         "tags": [{"name": t.get("name"), "color": t.get("color")} for t in rec.get("tags") or []],
@@ -431,7 +445,7 @@ def index_folder(uid: int, folder: Path):
         "_sha256": rec.get("sha256"),
         "preview": next((l.strip() for l in summary.splitlines()[1:] if l.strip() and not l.startswith("#")),
                         segs[0]["text"] if segs else ""),
-        "_search": " ".join([rec.get("title") or "", summary, extra, " ".join(speakers),
+        "_search": " ".join([mine or "", original, summary, extra, " ".join(speakers),
                              " ".join(t.get("name") or "" for t in rec.get("tags") or []),
                              " ".join(s["text"] for s in segs)]).lower(),
     }
@@ -807,6 +821,25 @@ async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = 
     return {"recordings": out, "tags": tags, "speakers": speakers, "total": len(mine), "trash": in_trash,
             "archived": len(arch & {e["id"] for e in mine}),
             "gemini_available": bool(GEMINI_API_KEY), "pocket_connected": bool(u["pocket_api_key"])}
+
+
+@app.put("/api/recordings/{rec_id}/title")
+async def api_rename(request: Request, rec_id: str):
+    """Rename a recording. An empty title goes back to the original (Pocket's, or the upload's)."""
+    u = require_user(request)
+    e = entry_or_404(u, rec_id)
+    title = " ".join(str((await json_body(request)).get("title") or "").split())[:200]
+    with db() as c:
+        if title and title != e.get("original_title"):
+            c.execute("INSERT INTO custom_titles (user_id, rec_id, title, updated_at) VALUES (?,?,?,?) "
+                      "ON CONFLICT(user_id, rec_id) DO UPDATE SET title=excluded.title, updated_at=excluded.updated_at",
+                      (u["id"], rec_id, title, datetime.now(timezone.utc).isoformat()))
+        else:
+            c.execute("DELETE FROM custom_titles WHERE user_id=? AND rec_id=?", (u["id"], rec_id))
+    index_folder(u["id"], Path(e["_folder"]))
+    n = INDEX[(u["id"], rec_id)]
+    log.info("[%s] %s %s", u["username"], "renamed" if n["renamed"] else "reset the name of", rec_id)
+    return {"title": n["title"], "original_title": n["original_title"], "renamed": n["renamed"]}
 
 
 @app.get("/api/recordings/{rec_id}")

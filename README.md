@@ -8,6 +8,10 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 
 ![Desktop — summary](docs/mockups/desktop-summary-light.png)
 
+## What's new in 1.5.8
+
+- **Rename a recording.** Tap its title (or the pencil next to it) to give it your own name. Syncing from Pocket never overwrites it, and **Use Pocket's name** puts the original back.
+
 ## What's new in 1.5.7
 
 - **Connect Claude in one step.** Add Pocket Library as a custom connector in the Claude app or claude.ai, tap **Connect**, and approve. No token to copy. See [Use your recordings in Claude](#use-your-recordings-in-claude).
@@ -170,7 +174,9 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 
 - **Library:** recordings grouped by day, full-text search across titles, transcripts, summaries and speakers, and tag and speaker filters. **Select** lets you pick recordings for a bulk ZIP export or to delete them.
 - **Summary tab:** Pocket's summary plus any you've written with a template, as tabs. **New summary** offers 90 templates. Below the summary is an action-item list: **Find with AI** adds items Pocket missed, and each item, or all of them, can be sent to a connected app. A label shows where each item has already been sent.
-- **Transcript tab:** click any line to play from there; the current line follows playback. The speaker chips at the top let you type names (suggesting people you know) or use **Identify speakers**. Each chip shows how it was named: **VOICE 92%** (recognised by voice) or **AI** (worked out from the conversation). Names you type are never overwritten.
+- **Transcript tab:** click any line to play from there; the current line follows playback. **Rename** a recording by tapping its title (or the pencil next to it): Enter or clicking away saves, Esc cancels. Your name is kept separately from Pocket's, so syncs never overwrite it; the original name still works in search, and **Use Pocket's name** brings it back.
+
+The speaker chips at the top let you type names (suggesting people you know) or use **Identify speakers**. Each chip shows how it was named: **VOICE 92%** (recognised by voice) or **AI** (worked out from the conversation). Names you type are never overwritten.
 - **Ask tab:** a chat about one recording. Citations like `1 · 11:26` jump to that moment.
 - **Infographic tab:** a one-page visual summary (key numbers, highlights, timeline, a quote, people, next steps) that you can print or save as PDF.
 - **Ask** (top nav): chat across your whole library. **Deep Research** plans 4–6 searches, reads the matching passages, and writes a report with findings, a timeline, open questions and citations. Any answer can become an infographic.
@@ -366,7 +372,7 @@ Settings → **About** shows which version you're running. For admins, Pocket Li
 - shows a dot on your avatar and on **About**, and "x.y.z available" at the bottom of the Settings menu;
 - shows the release notes, with a link to the release on GitHub and a **Check now** button.
 
-To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.7`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
+To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.8`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
 
 The check is one anonymous request to `api.github.com`; nothing about your server or recordings is sent. Turn it off with `UPDATE_CHECK=false` in `.env`. Regular users see the version, but not update notices, since only an admin can update.
 
@@ -450,7 +456,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.7`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.8`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 
@@ -499,6 +505,7 @@ Everything the app does goes through a JSON API that you can call yourself with 
 | Recordings | `GET /api/recordings` (`q`, `tag`, `speaker`, `date_from`, `date_to`), `GET /api/recordings/{id}`, `GET …/audio`, `POST …/sync`, `POST …/gemini`, `DELETE /api/recordings/{id}`, `POST /api/recordings/delete` (`ids`) |
 | Uploads | `POST /api/upload` (multipart `file`, optional `title`, `recorded_at`; session with `X-Pocket-Upload: 1`, or `Authorization: Bearer psk_…` upload token), `POST /share-target` (Android), `POST …/transcribe` |
 | Share links | `GET`/`POST /api/recordings/{id}/shares` (`parts`, `expires` 1/7/30/never, `summary_key`), `GET /api/shares`, `DELETE /api/shares/{id}`; public page `/s/{token}` |
+| Rename | `PUT /api/recordings/{id}/title` (`title`; empty for the original name) |
 | Archive | `POST /api/recordings/{id}/archive`, `DELETE /api/recordings/{id}/archive`, `POST /api/recordings/archive` (`ids`, `archived`), `GET /api/recordings?archived=1` |
 | Trash | `GET /api/trash`, `POST /api/trash/{id}/restore`, `DELETE /api/trash/{id}`, `DELETE /api/trash` (empty), `POST /api/trash/{id}/resync` |
 | Summaries | `GET /api/templates`, `POST/PUT/DELETE /api/templates[/{id}]`, `GET/POST …/summaries`, `DELETE …/summaries/{template}` |

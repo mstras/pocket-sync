@@ -161,6 +161,7 @@ PF.decorateDetail = async (d) => {
     ${d.has_audio ? `<button data-v="audio">Audio<small>original</small></button>` : ""}<button data-v="json">Raw data<small>.json</small></button>
     <hr><label><input type="checkbox" id="exTr" checked> Include transcript</label>`,
     (fmt, b, m) => { const tr = m.querySelector("#exTr")?.checked ? 1 : 0; location.href = `/api/recordings/${enc(d.id)}/export/${fmt}?transcript=${tr}`; });
+  PF.wireTitle(d);
   const shr = document.createElement("span"); shr.className = "menuwrap";
   shr.innerHTML = `<button class="iconbtn" title="Share a link" aria-label="Share a link">${I.link}<span class="lbl">Share</span></button>`;
   acts.appendChild(shr);
@@ -563,6 +564,39 @@ PF.renderPeople = async () => {
     await api(`/api/people/${b.dataset.del}`, { method: "DELETE" }); toast("Removed"); PF.renderPeople(); });
   $("#addPerson").onclick = async () => { const n = $("#newPerson").value.trim(); if (!n) return;
     await api("/api/people", jsonOpts("POST", { name: n, note: $("#newNote").value })); toast("Added"); PF.renderPeople(); };
+};
+
+/* ---------------- rename */
+PF.wireTitle = (d) => {
+  const h = $("#recTitle"), btn = $("#renameBtn"); if (!h || !btn) return;
+  const start = () => {
+    if (h.querySelector("input")) return;
+    h.classList.add("editing");
+    h.innerHTML = `<input class="titlein" maxlength="200" value="${esc(d.title)}" aria-label="Recording name">
+      <div class="titlebar"><button class="btn" data-a="save">Save</button><button class="btn ghost" data-a="cancel">Cancel</button>
+      ${d.renamed ? `<button class="mini" data-a="reset" title="${esc(d.original_title)}">Use ${d.source === "upload" ? "the original" : "Pocket's"} name</button>` : ""}</div>`;
+    const inp = h.querySelector("input"); inp.focus(); inp.select();
+    let done = false;
+    const finish = async (title) => {
+      if (done) return; done = true;
+      if (title !== null && title.trim() !== d.title) {
+        try { const r = await api(`/api/recordings/${enc(d.id)}/title`, jsonOpts("PUT", { title }));
+          Object.assign(d, r); if (state.cur?.id === d.id) Object.assign(state.cur, r);
+          toast(r.renamed ? "Renamed" : `Back to ${d.source === "upload" ? "the original" : "Pocket's"} name`); loadList(); }
+        catch (err) { toast(err.message); }
+      }
+      h.classList.remove("editing");
+      h.innerHTML = `<span class="t">${esc(d.title)}</span>`; h.appendChild(btn); btn.onclick = start; h.querySelector(".t").onclick = start;
+      document.title = d.title + " · Pocket Library";
+    };
+    inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); finish(inp.value); } if (e.key === "Escape") finish(null); };
+    h.querySelectorAll(".titlebar button").forEach(b => b.onmousedown = e => e.preventDefault());  // keep focus so blur doesn't fire first
+    h.querySelector('[data-a="save"]').onclick = () => finish(inp.value);
+    h.querySelector('[data-a="cancel"]').onclick = () => finish(null);
+    const rs = h.querySelector('[data-a="reset"]'); if (rs) rs.onclick = () => finish("");
+    inp.onblur = () => setTimeout(() => { if (!done && document.activeElement !== inp) finish(inp.value); }, 120);
+  };
+  btn.onclick = start; h.querySelector(".t").onclick = start;
 };
 
 /* ---------------- share links */

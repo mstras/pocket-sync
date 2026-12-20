@@ -340,7 +340,7 @@ function renderDetail(){
         <button class="back" id="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>Library</button>
         <div class="kicker">${when? `<span>${esc(when.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",year:"numeric"}))}</span><span>${esc(when.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}))}</span>`:""}
           <span>${esc(dur(d.duration))}</span>${d.speakers.length? `<span>${d.speakers.length} speaker${d.speakers.length>1?"s":""}</span>`:""}</div>
-        <h2>${esc(d.title)}</h2>
+        <h2 id="recTitle"><span class="t">${esc(d.title)}</span><button class="pencil" id="renameBtn" title="Rename" aria-label="Rename recording"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button></h2>
         <div class="meta">${d.tags.map(x=>`<span class="tag"><span class="sw" style="background:${esc(x.color||"#999")}"></span>${esc(x.name)}</span>`).join("")}
           <div class="actions">
             ${state.gemini && d.has_audio && d.source!=="upload" ? `<button class="iconbtn" id="gem" title="Transcribe with Gemini"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg><span class="lbl">${d.gemini_md?"Re-run Gemini":"Gemini transcript"}</span></button>`:""}

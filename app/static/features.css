@@ -299,3 +299,16 @@ h4.lh{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;co
 .people .pname{font-weight:600;font-size:15px}
 .people .pnote{font-size:13.5px;color:var(--ink-2)}
 .people small{margin-left:0}
+
+/* ---- rename */
+#recTitle{display:flex;align-items:flex-start;gap:8px}
+#recTitle .t{cursor:text;min-width:0}
+#recTitle .pencil{flex:none;border:0;background:none;color:var(--ink-3);padding:6px;margin-top:4px;border-radius:8px;opacity:0;transition:opacity .15s}
+#recTitle .pencil svg{width:18px;height:18px;display:block}
+#recTitle:hover .pencil,#recTitle .pencil:focus{opacity:1}
+#recTitle .pencil:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent)}
+@media (hover:none){#recTitle .pencil{opacity:.7}}
+#recTitle.editing{display:block}
+.titlein{width:100%;font:inherit;letter-spacing:inherit;color:var(--ink);background:var(--panel,var(--bg));border:1px solid var(--line);border-radius:10px;padding:4px 10px;outline:none}
+.titlein:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.titlebar{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap;font:15px/1 var(--sans);letter-spacing:0}
