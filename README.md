@@ -8,6 +8,14 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 
 ![Desktop — summary](docs/mockups/desktop-summary-light.png)
 
+## Documentation
+
+Full guides are in [`docs/`](docs/README.md):
+
+- **Getting started:** [Installation](docs/install.md) · [Configuration](docs/configuration.md) · [Users and administration](docs/admin.md)
+- **Using it:** [The library](docs/library.md) · [AI features](docs/ai.md) · [People and voices](docs/people-and-voices.md) · [Phone and uploads](docs/phone-and-uploads.md) · [Sharing and exports](docs/sharing-and-exports.md) · [Email and Daily Highlights](docs/email-and-highlights.md) · [Task and notes apps](docs/apps.md) · [Claude connector](docs/claude.md)
+- **Reference:** [API](docs/api.md) · [Data and privacy](docs/data-and-privacy.md) · [Troubleshooting](docs/troubleshooting.md)
+
 ## What's new in 1.5.8
 
 - **Rename a recording.** Tap its title (or the pencil next to it) to give it your own name. Syncing from Pocket never overwrites it, and **Use Pocket's name** puts the original back.
@@ -409,7 +417,7 @@ Turn on **Send automatically** on any app to send new recordings' action items (
 
 ## Use your recordings in Claude
 
-Pocket Library includes a **read-only MCP server** at `/mcp`, so Claude can search and read your recordings in any chat: “what did Dana say about EPD repurchase last week?”, “list everything I committed to in November”, “summarise my calls with Westfield”.
+Pocket Library includes a **read-only MCP server** at `/mcp`, so Claude can search and read your recordings in any chat: “what did we decide about the budget last week?”, “list everything I committed to in November”, “summarise my calls with Acme”.
 
 **In the Claude app (iPhone, Android, desktop) or claude.ai:**
 
@@ -462,7 +470,7 @@ data/
 
 ### Connect your Pocket account
 
-Each user does this for their own account, under **Settings → Pocket connection** in Pocket Library.
+Each user does this for their own account, under **Settings → Account** in Pocket Library.
 
 1. In the Pocket app, create an API key (format `pk_…`) and paste it into **Pocket API key**. pocket-sync checks the key with Pocket before saving it, then starts copying your history.
 
@@ -470,7 +478,7 @@ Each user does this for their own account, under **Settings → Pocket connectio
 
 Without a webhook, pocket-sync checks Pocket every 30 minutes (`POLL_INTERVAL_MINUTES`). With one, new recordings show up within seconds.
 
-1. In the Pocket app's **integrations** screen, create a webhook. For the URL, use your pocket-sync address plus `/webhook`, e.g. `https://pocket.example.com/webhook`. **Settings → Pocket connection** shows the exact URL, with a Copy button.
+1. In the Pocket app's **integrations** screen, create a webhook. For the URL, use your pocket-sync address plus `/webhook`, e.g. `https://pocket.example.com/webhook`. **Settings → Account** shows the exact URL, with a Copy button.
 2. **Copy the signing secret right away.** Pocket shows it only once, when the webhook is created, and again only if you rotate it. If you missed it, rotate the secret (or delete and recreate the webhook) to get a new one.
 3. If Pocket lets you choose events, pick at least `summary.completed`, `transcript.edited`, `speakers.labeled` and `recording.deleted`. `transcription.completed` is useful too.
 4. Paste the secret into **Webhook signing secret** in Settings and press **Save**.

@@ -292,7 +292,7 @@ function goSource(rec, start, chat) {
 PF.chat = async (root, chatId, opts = {}) => {
   let chat = await api(`/api/chats/${chatId}`);
   const sugg = chat.rec_id ? ["What were the decisions?", "What did I commit to?", "Summarise this in 3 bullets", "What questions were left open?"]
-    : ["What did I promise people this week?", "Summarise everything about Matrix", "Which calls mentioned pricing?", "What's still open from my meetings?"];
+    : ["What did I promise people this week?", "Summarise everything about the budget", "Which calls mentioned pricing?", "What's still open from my meetings?"];
   root.innerHTML = `<div class="chat"><div class="msgs" id="msgs"></div><div id="typing"></div>
     <div class="composer"><div class="box"><textarea id="q2" rows="1" placeholder="${chat.rec_id ? "Ask about this recording…" : "Ask anything about your recordings…"}"></textarea>
       <button class="send" id="sendQ" aria-label="Send">${I.send}</button></div>
@@ -925,7 +925,7 @@ PF.renderSettings = async (me) => {
     <p class="help">Send action items to your task app, or a summary page to your notes app. Turn on “Send automatically” to do it for every new recording.</p>
     <div id="integList">${P.map(p => integCard(p)).join("")}</div></section>
   <section class="sec" data-g="claude" id="claudeSec"><h4>Claude connector</h4>
-    <p class="help">Let Claude search your recordings: ask “what did Dana say about EPD last week?” in any Claude chat. Claude gets <b>read-only</b> access to <b>your</b> library only, and you approve it once.</p>
+    <p class="help">Let Claude search your recordings: ask “what did we decide about the budget last week?” in any Claude chat. Claude gets <b>read-only</b> access to <b>your</b> library only, and you approve it once.</p>
     <div id="claudeBody">${working("Loading…")}</div></section>
   <section class="sec" data-g="people"><h4>People &amp; voices</h4>
     <p class="help">When you name a speaker, Pocket Library remembers the person and learns their voice. New recordings are checked against the voices you know, and the AI is given this list as hints, so people get named even when nobody says their name. Voiceprints are made and kept on this server only.</p>
