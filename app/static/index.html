@@ -203,6 +203,9 @@ mark{background:var(--hl);color:inherit;border-radius:2px;padding:0 1px}
     <div class="brand">
       <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1d1b16"/><circle cx="32" cy="32" r="19" fill="none" stroke="#4a4639" stroke-width="4"/><path d="M32 13a19 19 0 0 1 19 19" fill="none" stroke="#f4f1ea" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="9" fill="#d2461f"/></svg><h1>Pocket Library</h1>
       <span class="count" id="count"></span>
+      <button class="iconbtn" id="recordBtn" title="Record audio in browser" aria-label="Record audio">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg>
+      </button>
       <button class="iconbtn" id="uploadBtn" title="Upload a recording" aria-label="Upload a recording">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4m0 0-4 4m4-4 4 4M5 20h14"/></svg>
       </button><input type="file" id="uploadFile" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.ogg,.opus,.flac,.aac,.webm,.amr,.3gp" multiple hidden>
@@ -238,7 +241,7 @@ const fmt = s => { s = Math.max(0, Math.floor(s||0)); const h=Math.floor(s/3600)
   return (h? h+":"+String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
 const dur = s => { s=Math.round(s||0); if (s<60) return s+"s"; const m=Math.round(s/60); return m<60? m+" min" : Math.floor(m/60)+"h "+(m%60)+"m"; };
 const SPK = ["#d2461f","#2f6fdb","#1f9d6b","#a44fd1","#c99212","#0f8fa3","#d1477e"];
-const state = { list:[], tags:[], speakers:[], tag:"", speaker:"", q:"", cur:null, tab:"summary", gemini:false };
+const state = { list:[], tags:[], speakers:[], tag:"", speaker:"", q:"", pinnedOnly:false, pinnedCount:0, cur:null, tab:"summary", gemini:false };
 const audio = $("#audio");
 
 async function api(path, opts={}) {
@@ -262,15 +265,16 @@ function dayLabel(iso){
 
 /* ---------------- list */
 async function loadList(){
-  const p = new URLSearchParams({q:state.q, tag:state.tag, speaker:state.speaker, archived: state.archivedView ? 1 : 0});
+  const p = new URLSearchParams({q:state.q, tag:state.tag, speaker:state.speaker, archived: state.archivedView ? 1 : 0, pinned: state.pinnedOnly ? 1 : 0});
   const d = await api("/api/recordings?"+p);
-  Object.assign(state, {list:d.recordings, tags:d.tags, speakers:d.speakers, gemini:d.gemini_available, connected:d.pocket_connected, trash:d.trash, archivedCount:d.archived});
+  Object.assign(state, {list:d.recordings, tags:d.tags, speakers:d.speakers, gemini:d.gemini_available, connected:d.pocket_connected, trash:d.trash, archivedCount:d.archived, pinnedCount:d.pinned||0});
   $("#count").textContent = d.recordings.length === d.total ? d.total : d.recordings.length+"/"+d.total;
   renderFilters(); renderList();
 }
 function renderFilters(){
   const f = $("#filters");
-  const pills = [`<button class="pill" data-k="all" aria-pressed="${!state.tag && !state.speaker}">All</button>`]
+  const pills = [`<button class="pill" data-k="all" aria-pressed="${!state.tag && !state.speaker && !state.pinnedOnly}">All</button>`]
+    .concat(state.pinnedCount || state.pinnedOnly ? [`<button class="pill" data-k="pinned" aria-pressed="${!!state.pinnedOnly}">★ Pinned${state.pinnedCount? " · "+state.pinnedCount : ""}</button>`] : [])
     .concat(state.tags.map(t=>`<button class="pill" data-k="tag" data-v="${esc(t.name)}" aria-pressed="${state.tag===t.name}"><span class="sw" style="background:${esc(t.color||"#999")}"></span>${esc(t.name)}</button>`))
     .concat(state.speakers.slice(0,12).map(s=>`<button class="pill" data-k="speaker" data-v="${esc(s)}" aria-pressed="${state.speaker===s}">${esc(s)}</button>`))
     .concat(state.list.length? [`<button class="pill sel" data-k="select" aria-pressed="${!!state.selecting}">Select</button>`] : []);
@@ -280,7 +284,8 @@ $("#filters").addEventListener("click", e => {
   const b = e.target.closest(".pill"); if (!b) return;
   const {k, v} = b.dataset;
   if (k==="select") { PF.toggleSelect(!state.selecting); renderFilters(); return; }
-  if (k==="all") { state.tag=""; state.speaker=""; }
+  if (k==="all") { state.tag=""; state.speaker=""; state.pinnedOnly=false; }
+  else if (k==="pinned") { state.pinnedOnly = !state.pinnedOnly; }
   else if (k==="tag") state.tag = state.tag===v ? "" : v;
   else state.speaker = state.speaker===v ? "" : v;
   loadList();
@@ -293,13 +298,16 @@ function renderList(){
     PF.wireListFoot(); return; }
   let html=PF.archivedHead(), last="";
   for (const r of state.list) {
-    const g = dayLabel(r.recording_at); if (g!==last) { html += `<div class="group">${esc(g)}</div>`; last=g; }
+    const g = (!state.q && !state.archivedView && r.pinned) ? "Pinned" : dayLabel(r.recording_at);
+    if (g!==last) { html += `<div class="group">${esc(g)}</div>`; last=g; }
     const t = r.recording_at ? new Date(r.recording_at).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}) : "";
+    const prevTxt = r.snippet || r.preview;
     html += `<button class="item" data-id="${esc(r.id)}" aria-current="${!state.selecting && state.cur?.id===r.id}"${state.selecting? ` aria-checked="${PF.selected.has(r.id)}"`:""}>
-      <div class="row1"><span class="ck"></span><span class="t">${highlight(r.title, state.q)}</span><span class="d">${esc(t)}</span></div>
-      <div class="p">${highlight(r.preview, state.q)}</div>
+      <div class="row1"><span class="ck"></span><span class="t">${r.pinned?'<span class="pin-star" title="Pinned">★</span> ':''}${highlight(r.title, state.q)}</span><span class="d">${esc(t)}</span></div>
+      <div class="p">${highlight(prevTxt, state.q)}</div>
       <div class="meta"><span class="badge">${esc(dur(r.duration))}</span>
         ${r.tags.map(x=>`<span class="tag"><span class="sw" style="background:${esc(x.color||"#999")}"></span>${esc(x.name)}</span>`).join("")}
+        ${r.has_note? '<span class="badge">NOTE</span>':''}
         ${r.has_gemini? '<span class="badge">GEMINI</span>':''}${r.has_audio? '' : '<span class="badge">NO AUDIO</span>'}
         ${r.transcription==="pending"||r.transcription==="running"? '<span class="badge live">TRANSCRIBING</span>' : r.transcription==="failed"? '<span class="badge warn">NOT TRANSCRIBED</span>' : ''}
         ${r.archived && !state.archivedView ? '<span class="badge">ARCHIVED</span>' : ''}</div>
@@ -341,7 +349,9 @@ function renderDetail(){
         <div class="kicker">${when? `<span>${esc(when.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",year:"numeric"}))}</span><span>${esc(when.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}))}</span>`:""}
           <span>${esc(dur(d.duration))}</span>${d.speakers.length? `<span>${d.speakers.length} speaker${d.speakers.length>1?"s":""}</span>`:""}</div>
         <h2 id="recTitle"><span class="t">${esc(d.title)}</span><button class="pencil" id="renameBtn" title="Rename" aria-label="Rename recording"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button></h2>
-        <div class="meta">${d.tags.map(x=>`<span class="tag"><span class="sw" style="background:${esc(x.color||"#999")}"></span>${esc(x.name)}</span>`).join("")}
+        <div class="meta" id="recMeta">${d.tags.map(x=>`<span class="tag${x.local?" local":""}"><span class="sw" style="background:${esc(x.color||"#999")}"></span>${esc(x.name)}${x.local?`<button class="tag-x" data-rmtag="${esc(x.name)}" aria-label="Remove tag">×</button>`:""}</span>`).join("")}
+          <button class="tag add-tag" id="addTagBtn" title="Add tag">+ Tag</button>
+          ${d.calendar?.summary ? `<span class="badge" title="Matched calendar event">CAL: ${esc(d.calendar.summary.slice(0,30))}</span>` : ""}
           <div class="actions">
             ${state.gemini && d.has_audio && d.source!=="upload" ? `<button class="iconbtn" id="gem" title="Transcribe with Gemini"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg><span class="lbl">${d.gemini_md?"Re-run Gemini":"Gemini transcript"}</span></button>`:""}
             ${d.source==="upload" ? "" : `<button class="iconbtn" id="resync" title="Re-sync from Pocket"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg><span class="lbl">Re-sync</span></button>`}
@@ -403,11 +413,12 @@ function renderTab(colors){
   else {
     if (!d.segments.length) { B.innerHTML = `<div class="empty">${d.source==="upload" ? "The transcript appears here when Gemini is done." : "Pocket hasn't produced a transcript for this recording yet."}</div>`; return; }
     let prev=null; B.innerHTML = d.segments.map((s,i)=>{ const cont = s.speaker===prev; prev=s.speaker;
-      return `<div class="seg${cont?" cont":""}" data-i="${i}" data-s="${s.start}">
+      return `<div class="seg${cont?" cont":""}${s.edited?" edited":""}" data-i="${i}" data-s="${s.start}">
         <button class="ts" data-s="${s.start}">${fmt(s.start)}</button>
-        <div class="who"><span class="av" style="background:${colors[s.speaker]||"#999"}"></span>${esc(s.speaker)}</div>
-        <div class="txt">${highlight(s.text, state.q)}</div></div>`; }).join("");
+        <div class="who"><span class="av" style="background:${colors[s.speaker]||"#999"}"></span><span>${esc(s.speaker)}</span>${s.edited?'<span class="ed-dot" title="Edited">edited</span>':''}</div>
+        <div class="txt">${highlight(s.text, state.q)}<button class="seg-ed" data-edi="${i}" title="Edit text or speaker" aria-label="Edit segment">✎</button></div></div>`; }).join("");
     PF.speakerBar(B, d);
+    PF.wireSegmentEdits?.(B, d);
   }
   B.onclick = e => {
     const ts = e.target.closest("[data-s].ts"); if (ts) return seek(+ts.dataset.s, true);
@@ -428,19 +439,35 @@ function wirePlayer(){
   $("#bar").onclick = e => { const r=e.currentTarget.getBoundingClientRect(); seek((e.clientX-r.left)/r.width*(audio.duration||d.duration)); };
   drawWave();
 }
-function drawWave(){
-  const c = $("#wave"); if (!c) return; const d = state.cur;
-  const dpr = devicePixelRatio||1, w = c.clientWidth, h = c.clientHeight; c.width=w*dpr; c.height=h*dpr;
-  const x = c.getContext("2d"); x.scale(dpr,dpr);
-  const n = Math.floor(w/4), total = audio.duration || d.duration || 1, pos = audio.currentTime/total;
-  const cs = getComputedStyle(document.documentElement);
-  // bars from speech density: louder where transcript segments are, quiet in gaps
+function getWaveBars(d, n, total){
+  if (d._wave && d._wave.n === n && Math.abs(d._wave.total - total) < 1) return d._wave.bars;
   let seed = 0; for (const ch of d.id) seed = (seed*31 + ch.charCodeAt(0))>>>0;
   const rnd = () => (seed = (seed*1664525+1013904223)>>>0)/4294967296;
+  const segs = d.segments || [];
+  const bars = new Float32Array(n);
+  let si = 0;
   for (let i=0;i<n;i++){
-    const t = (i+.5)/n*total, speaking = d.segments.some(s=>t>=s.start&&t<=s.end) || !d.segments.length;
-    const v = speaking ? .35 + rnd()*.65 : .08 + rnd()*.1, bh = Math.max(2, v*h*.9);
-    x.fillStyle = i/n <= pos ? cs.getPropertyValue("--accent") : cs.getPropertyValue("--line-2");
+    const t = (i+.5)/n*total;
+    while (si < segs.length && segs[si].end < t) si++;
+    const speaking = !segs.length || (si < segs.length && t >= segs[si].start && t <= segs[si].end);
+    bars[i] = speaking ? .35 + rnd()*.65 : .08 + rnd()*.1;
+  }
+  d._wave = { n, total, bars };
+  return bars;
+}
+function drawWave(){
+  const c = $("#wave"); if (!c) return; const d = state.cur; if (!d) return;
+  const dpr = devicePixelRatio||1, w = c.clientWidth, h = c.clientHeight;
+  if (!w || !h) return;
+  if (c.width !== w*dpr || c.height !== h*dpr) { c.width=w*dpr; c.height=h*dpr; }
+  const x = c.getContext("2d"); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,w,h);
+  const n = Math.floor(w/4), total = audio.duration || d.duration || 1, pos = audio.currentTime/total;
+  const cs = getComputedStyle(document.documentElement);
+  const acc = cs.getPropertyValue("--accent"), line2 = cs.getPropertyValue("--line-2");
+  const bars = getWaveBars(d, n, total);
+  for (let i=0;i<n;i++){
+    const bh = Math.max(2, bars[i]*h*.9);
+    x.fillStyle = i/n <= pos ? acc : line2;
     x.fillRect(i*4, (h-bh)/2, 2, bh);
   }
 }
@@ -457,7 +484,7 @@ audio.addEventListener("timeupdate", ()=>{
     const el=document.querySelector(`.seg[data-i="${idx}"]`); if (el){ el.classList.add("now"); if(!audio.paused) el.scrollIntoView({block:"center",behavior:"smooth"}); } lastSeg=idx; }
 });
 addEventListener("resize", drawWave);
-addEventListener("keydown", e => { if (e.target.matches("input")) return;
+addEventListener("keydown", e => { if (e.target.matches("input, textarea, select, [contenteditable]")) return;
   if (e.code==="Space" && state.cur?.has_audio){ e.preventDefault(); audio.paused?audio.play():audio.pause(); }
   if (e.key==="/"){ e.preventDefault(); $("#q").focus(); } });
 function route(initial){
@@ -466,7 +493,7 @@ function route(initial){
     const g = h.includes("google") ? "apps" : (h.split(/[:\/]/)[1] || undefined);
     history.replaceState({}, "", location.pathname); openSettings(g); return false; }
   const [v, arg] = h.split("/");
-  if (v==="ask" || v==="highlights" || v==="trash") { PF.show(v, false, arg); return true; }
+  if (v==="ask" || v==="highlights" || v==="trash" || v==="tasks" || v==="people") { PF.show(v, false, arg); return true; }
   if (h) { PF.view="library"; openRec(h,false); return true; }
   if (!initial) { if (PF.phone()) audio.pause(); PF.show("library", false); }
   return false;

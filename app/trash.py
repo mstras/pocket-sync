@@ -53,12 +53,14 @@ def trash_recording(u: dict, rec_id: str) -> dict:
     INDEX.pop((u["id"], rec_id), None)
     from .archive import unarchive_quietly
     unarchive_quietly(u["id"], rec_id)
+    from .search import remove_recording as remove_search
+    remove_search(u["id"], rec_id)
     log.info("[%s] moved %s to trash", u["username"], rec_id)
     return {"id": rec_id, "title": e["title"]}
 
 
 def forget_related(uid: int, rec_id: str):
-    """Chats, sent-item records and automation flags that belonged to a recording deleted for good."""
+    """Chats, sent-item records, notes, tags, pins, action overrides and flags for a recording deleted for good."""
     with db() as c:
         for (cid,) in c.execute("SELECT id FROM chats WHERE user_id=? AND rec_id=?", (uid, rec_id)).fetchall():
             c.execute("DELETE FROM chat_messages WHERE chat_id=?", (cid,))
@@ -66,10 +68,15 @@ def forget_related(uid: int, rec_id: str):
         c.execute("DELETE FROM processed WHERE user_id=? AND rec_id=?", (uid, rec_id))
         c.execute("DELETE FROM sent_items WHERE user_id=? AND rec_id=?", (uid, rec_id))
         c.execute("DELETE FROM custom_titles WHERE user_id=? AND rec_id=?", (uid, rec_id))
+        c.execute("DELETE FROM action_overrides WHERE user_id=? AND rec_id=?", (uid, rec_id))
     from .shares import forget_shares
     forget_shares(uid, rec_id)
     from .voices import forget_recording
     forget_recording(uid, rec_id)
+    from .meta import forget_meta
+    forget_meta(uid, rec_id)
+    from .search import remove_recording as remove_search
+    remove_search(uid, rec_id)
 
 
 def purge(uid: int, rec_id: str):
@@ -99,7 +106,8 @@ def restore(u: dict, rec_id: str) -> dict:
     rec = json.loads((dest / "recording.json").read_text(encoding="utf-8"))
     with db() as c:
         c.execute("DELETE FROM tombstones WHERE user_id=? AND rec_id=?", (u["id"], rec_id))
-    put_state(u["id"], rec_id, rec.get("updated_at"), str(dest), find_audio(dest) is not None, False)
+    has_gemini = (dest / "transcript.gemini.md").exists()
+    put_state(u["id"], rec_id, rec.get("updated_at"), str(dest), find_audio(dest) is not None, has_gemini)
     index_folder(u["id"], dest)
     if rec_id.startswith("upl_") and not ((rec.get("transcript") or {}).get("segments")):
         from .uploads import transcribe  # it was deleted before its transcript was ready
@@ -115,6 +123,7 @@ def purge_expired():
     for r in rows:
         purge(r["user_id"], r["rec_id"])
         log.info("trash: removed %s for user %s after %s days", r["rec_id"], r["user_id"], TRASH_DAYS)
+
 
 # ---------------------------------------------------------------- endpoints
 @router.delete("/api/recordings/{rec_id}")

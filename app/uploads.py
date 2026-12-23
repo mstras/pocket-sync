@@ -24,9 +24,9 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .main import (GEMINI_API_KEY, INDEX, current_user, db, entry_or_404, get_user, index_folder, log, put_state,
+from .main import (INDEX, current_user, db, entry_or_404, get_user, index_folder, log, put_state,
                    rec_root, require_user, spawn, user_dir)
-from .render import folder_for, gemini_transcribe_sync, render_transcript, write_text
+from .render import folder_for, render_transcript, transcribe_audio_sync, write_text
 
 router = APIRouter()
 
@@ -43,6 +43,7 @@ class _HideTokens(logging.Filter):
 logging.getLogger("uvicorn.access").addFilter(_HideTokens())
 
 UPLOAD_MAX_MB = int(os.getenv("UPLOAD_MAX_MB", "500"))
+COMPRESS_UPLOADS = os.getenv("COMPRESS_UPLOADS", "false").strip().lower() in ("1", "true", "yes", "on")
 PREFIX = "upl_"
 # Formats Gemini accepts for audio understanding (m4a/mp4/webm go through as audio/mp4 and webm).
 MIME = {".m4a": "audio/mp4", ".mp4": "audio/mp4", ".m4b": "audio/mp4", ".aac": "audio/aac", ".mp3": "audio/mpeg",
@@ -152,9 +153,45 @@ def set_status(uid: int, folder: Path, **status):
     save_rec(folder, rec)
     index_folder(uid, folder)
 
+def compress_audio_sync(src: Path) -> Path:
+    """Optionally transcode large/uncompressed uploads (.wav/.aiff or any file when COMPRESS_UPLOADS=true) to Opus .ogg."""
+    ext = src.suffix.lower()
+    should = COMPRESS_UPLOADS or (ext in (".wav", ".aif", ".aiff") and src.stat().st_size > 10 * 1024 * 1024)
+    if not should or ext in (".ogg", ".opus", ".m4a", ".mp3"):
+        return src
+    dest = src.with_suffix(".ogg")
+    tmp = dest.with_suffix(".ogg.part")
+    try:
+        import av
+        with av.open(str(src)) as inp, av.open(str(tmp), mode="w", format="ogg") as out:
+            in_stream = next((s for s in inp.streams if s.type == "audio"), None)
+            if not in_stream:
+                return src
+            out_stream = out.add_stream("libopus", rate=48000)
+            out_stream.bit_rate = 64000
+            resampler = av.AudioResampler(format="flt", layout="mono", rate=48000)
+            for frame in inp.decode(in_stream):
+                for rf in resampler.resample(frame):
+                    for pkt in out_stream.encode(rf):
+                        out.mux(pkt)
+            for pkt in out_stream.encode(None):
+                out.mux(pkt)
+        if tmp.exists() and tmp.stat().st_size > 0 and tmp.stat().st_size < src.stat().st_size:
+            tmp.replace(dest)
+            if src != dest:
+                src.unlink(missing_ok=True)
+            log.info("compressed %s -> %s (%.1f MB)", src.name, dest.name, dest.stat().st_size / 1e6)
+            return dest
+        tmp.unlink(missing_ok=True)
+    except Exception as ex:
+        log.debug("audio compression skipped for %s: %s", src.name, ex)
+        tmp.unlink(missing_ok=True)
+    return src
+
+
 # ---------------------------------------------------------------- transcription
 async def transcribe(uid: int, rec_id: str, force: bool = False):
-    """Transcribe an upload with Gemini if it has no transcript yet, then run the user's automations."""
+    """Transcribe an upload with the configured transcription provider (Gemini or OpenAI), then run automations."""
     key = (uid, rec_id)
     if key in _running:
         return
@@ -166,27 +203,27 @@ async def transcribe(uid: int, rec_id: str, force: bool = False):
     if ((rec.get("transcript") or {}).get("segments")) and not force:
         return  # already has a transcript: never transcribe twice
     from . import ai
-    cfg = ai.config()
-    if not GEMINI_API_KEY:
-        set_status(uid, folder, status="failed", error="Transcribing uploads needs Gemini. An admin can set "
-                                                         "GEMINI_API_KEY in .env.")
+    prov, cfg = ai.transcription_provider()
+    if not prov:
+        set_status(uid, folder, status="failed", error="Transcribing uploads needs Gemini or OpenAI. An admin can add an "
+                                                         "API key in Settings → AI or .env.")
         return
-    audio = next((p for p in folder.glob("audio.*")), None)
+    audio = next((p for p in folder.glob("audio.*") if not p.name.endswith((".part", ".tmp"))), None)
     if not audio:
         set_status(uid, folder, status="failed", error="The audio file is missing.")
         return
     _running.add(key)
     try:
         set_status(uid, folder, status="running", error=None)
-        text = await asyncio.to_thread(gemini_transcribe_sync, audio, GEMINI_API_KEY, cfg["gemini_model"],
-                                       ai.fallback_models(cfg)[1:], MIME.get(audio.suffix.lower()))
+        text = await asyncio.to_thread(transcribe_audio_sync, audio, prov, cfg, MIME.get(audio.suffix.lower()))
         rec = read_rec(folder)
         segs = segments_from_markdown(text, float(rec.get("duration") or 0))
         if not segs:
-            raise RuntimeError("Gemini returned an empty transcript (is there speech in the recording?)")
+            raise RuntimeError("Transcription returned no speech (is there audio in the recording?)")
         if not rec.get("duration"):
             rec["duration"] = int(segs[-1]["end"])
-        rec["transcript"] = {"segments": segs, "source": "gemini", "model": cfg["gemini_model"]}
+        model_used = cfg["gemini_model"] if prov == "gemini" else (cfg.get("openai_transcribe_model") or "whisper-1")
+        rec["transcript"] = {"segments": segs, "source": prov, "model": model_used}
         rec["transcription"] = {"status": "done", "error": None, "updated_at": now()}
         save_rec(folder, rec)
         write_text(folder / "transcript.md", render_transcript(rec))
@@ -341,6 +378,7 @@ async def save_upload(u: dict, form, request: Request) -> dict:
         return {"ok": True, "id": dup["id"], "title": dup["title"], "duplicate": True,
                 "status": dup.get("transcription") or "done", "message": f"Already uploaded as “{dup['title']}”."}
     rec["sha256"] = digest
+    dest = await asyncio.to_thread(compress_audio_sync, dest)
     rec["duration"] = int(duration_of(dest))
     save_rec(folder, rec)
     put_state(u["id"], rec_id, rec["updated_at"], str(folder), True, False)
@@ -360,8 +398,9 @@ async def api_transcribe(request: Request, rec_id: str):
     if not is_upload(rec_id):
         raise HTTPException(400, "Only uploaded recordings are transcribed here. Pocket recordings already have "
                                  "Pocket's transcript; use Gemini transcript for a second one.")
-    if not GEMINI_API_KEY:
-        raise HTTPException(400, "Transcribing uploads needs Gemini. An admin can set GEMINI_API_KEY in .env.")
+    from . import ai
+    if not ai.transcription_provider()[0]:
+        raise HTTPException(400, "Transcribing uploads needs Gemini or OpenAI. An admin can add an API key in Settings → AI.")
     folder = Path(entry_or_404(u, rec_id)["_folder"])
     set_status(u["id"], folder, status="pending", error=None)
     spawn(transcribe(u["id"], rec_id, force=True))

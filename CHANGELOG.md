@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.6.0 — 2026-12-23
+
+### Added
+- **Multi-provider AI.** Use **OpenAI** (including Whisper / `gpt-4o-mini-transcribe` audio transcription), **Anthropic Claude**, or any **OpenAI-compatible endpoint** (OpenRouter, Groq, LM Studio, vLLM, LiteLLM) alongside Gemini and Ollama — configurable per feature in Settings → AI, including masked API key management in the UI.
+- **Interactive Action Items & cross-library Tasks view.** Click checkboxes to mark tasks done/open, add your own action items, or remove items (persisted across syncs). New top-level **Tasks** view shows open and completed action items across every recording, filterable by owner and keyword.
+- **SQLite FTS5 + Hybrid Semantic Search.** Replaced full-library BM25 disk rebuilds with incremental SQLite FTS5 indexing, highlighted sidebar search snippets, and optional semantic vector embeddings fused with Reciprocal Rank Fusion (RRF).
+- **People Directory & AI Meeting Prep.** Dedicated **People** view with per-person dossiers (recordings, total speaking time, voiceprints, open action items) and one-click AI **Meeting Prep** briefings with inline citations.
+- **Pinning, local tags & private notes.** Pin recordings to the top of your library, add/remove custom local tags, and write searchable private notes — all stored separately so Pocket syncs never overwrite them.
+- **Transcript corrections & per-segment speaker reassignment.** Hover any transcript segment to fix misheard words or reassign a single mis-diarized segment to another speaker (saved in `edits.json` and reflected across exports, shares, search, and MCP).
+- **Obsidian / Markdown Vault sync.** Set `OBSIDIAN_DIR` (or Settings → Server) to export clean YAML-frontmatter Markdown notes automatically or on demand.
+- **Outgoing webhooks.** POST signed JSON payloads (`X-PocketLibrary-Signature`) on `recording.synced`, `summary.created`, and `highlights.created` to n8n, Home Assistant, Slack/Discord bridges, or ntfy.
+- **Calendar matching (.ics).** Connect read-only iCalendar feeds to match recording timestamps to meeting titles and feed attendee names into speaker identification hints.
+- **In-browser quick recorder & upload compression.** Record voice memos directly from the web app / PWA via `MediaRecorder`, with optional server-side Opus `.ogg` compression (`COMPRESS_UPLOADS=true`) via PyAV.
+- **Expanded MCP connector (Claude & ChatGPT).** Added `list_people`, `get_person_history`, and `get_recording_notes` tools, MCP prompts (`meeting_prep`, `weekly_recap`, `open_commitments`), and ChatGPT OAuth 2.1 MCP Connector instructions.
+- **Automated `pytest` suite** in CI covering security, FTS5 search, OAuth 2.1 PKCE, interactive tasks, metadata/edits, multi-provider AI, webhooks, ICS parsing, and vault export.
+
+### Fixed & Hardened
+- **Security:** Validated template IDs in `DELETE /api/recordings/{id}/summaries/{tid}` to prevent path traversal; used constant-time comparison for `ADMIN_TOKEN`; wrapped `/webhook` JSON parsing to return `400` on malformed payloads; rate-limited `/oauth/register` and pruned stale unregistered OAuth clients; verified the bundled ONNX voice model SHA-256 checksum during `docker build`.
+- **Keyboard shortcuts:** Ignored global `Space` and `/` shortcuts while typing inside `<textarea>`, `<select>`, or `contenteditable` fields.
+- **SQLite reliability:** Enabled `WAL` journal mode and `15s` `busy_timeout`; bounded in-memory lock/rate-limit dicts; fixed Daily Highlights scheduler failure trap so transient failures retry cleanly.
+- **Cleanup & propagation:** Restoring from Trash now preserves `gemini_done`; deleting a user or receiving `recording.deleted` cleans up all related database tables; renaming or merging a person propagates the new name across existing recordings' `speakers.json`.
+- **Performance:** Cached audio waveform bars per recording instead of scanning transcript segments on every `timeupdate`.
+
 ## v1.5.8 — 2026-12-19
 
 ### Added

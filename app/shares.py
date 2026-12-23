@@ -205,7 +205,7 @@ async def share_page(token: str):
             sections.append(f'<section id="summary"><h2>Summary <small>{escape(name)}</small></h2>'
                             f'<div class="md">{md_to_html(md)}</div></section>')
     if "actions" in parts:
-        items = action_items(folder, rec)
+        items = action_items(folder, rec, uid=r["user_id"], rec_id=r["rec_id"])
         if items:
             nav.append('<a href="#actions">Action items</a>')
             lis = "".join(f'<li class="{"done" if i.get("done") else ""}"><span class="box"></span><span>{escape(i["text"])}'

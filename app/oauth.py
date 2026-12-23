@@ -1,10 +1,10 @@
-"""OAuth 2.1 for the Claude connector, so Claude's apps (claude.ai, iPhone, Android, desktop) can connect by URL.
+"""OAuth 2.1 for AI connectors (Claude, ChatGPT, and other MCP apps) to connect by URL.
 
-Claude's custom connectors sign in with OAuth: they discover this server from the 401 on /mcp
+Custom connectors sign in with OAuth: they discover this server from the 401 on /mcp
 (RFC 9728 protected-resource metadata), register themselves (RFC 7591 dynamic client registration), send you
 to /oauth/authorize to approve read-only access (PKCE, S256 only), then swap the code for a token that they
-refresh themselves. Tokens issued here are ordinary connector tokens (read-only), listed in Settings → Claude
-connector, where they can be disconnected. Manually created psk_ tokens keep working for Claude Code/Desktop.
+refresh themselves. Tokens issued here are ordinary connector tokens (read-only), listed in Settings → AI
+connectors, where they can be disconnected. Manually created psk_ tokens keep working for Claude Code/Desktop.
 """
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ import hashlib
 import hmac
 import json
 import secrets
+import time
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from html import escape
 from urllib.parse import urlencode, urlparse
@@ -20,13 +22,15 @@ from urllib.parse import urlencode, urlparse
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .main import _session_key, current_user, db, get_user, log
+from .main import _session_key, client_ip, current_user, db, get_user, log
 
 router = APIRouter()
 SCOPE = "library:read"
 ACCESS_TTL = timedelta(hours=24)
 REFRESH_TTL = timedelta(days=180)
 CODE_TTL = timedelta(minutes=10)
+REGISTER_LIMIT_PER_HOUR = 20
+_register_hits: dict[str, list[float]] = defaultdict(list)
 
 
 def now() -> datetime:
@@ -50,6 +54,16 @@ def init_oauth_tables():
             c.execute("ALTER TABLE api_tokens ADD COLUMN expires_at TEXT")
 
 
+def prune_stale_clients():
+    """Remove unregistered/abandoned dynamic clients older than 7 days that have no active grants or codes."""
+    cutoff = (now() - timedelta(days=7)).isoformat()
+    with db() as c:
+        c.execute("DELETE FROM oauth_codes WHERE expires_at < ?", (now().isoformat(),))
+        c.execute("""DELETE FROM oauth_clients WHERE created_at < ?
+                     AND client_id NOT IN (SELECT DISTINCT client_id FROM oauth_grants)
+                     AND client_id NOT IN (SELECT DISTINCT client_id FROM oauth_codes)""", (cutoff,))
+
+
 def base_url(request: Request) -> str:
     from .connector import mcp_url
     return mcp_url(request)[:-4]
@@ -58,6 +72,7 @@ def base_url(request: Request) -> str:
 def oauth_error(code: str, desc: str, status: int = 400):
     return JSONResponse({"error": code, "error_description": desc}, status_code=status,
                         headers={"Cache-Control": "no-store"})
+
 
 # ---------------------------------------------------------------- discovery
 @router.get("/.well-known/oauth-protected-resource")
@@ -79,6 +94,7 @@ async def auth_server(request: Request):
             "code_challenge_methods_supported": ["S256"], "scopes_supported": [SCOPE],
             "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"]}
 
+
 # ---------------------------------------------------------------- dynamic client registration
 def ok_redirect(uri: str) -> bool:
     u = urlparse(uri)
@@ -89,19 +105,30 @@ def ok_redirect(uri: str) -> bool:
 
 @router.post("/oauth/register")
 async def register(request: Request):
+    ip = client_ip(request)
+    t_now = time.time()
+    hits = [t for t in _register_hits[ip] if t > t_now - 3600]
+    _register_hits[ip] = hits
+    if len(_register_hits) > 500:
+        for k in [k for k, v in list(_register_hits.items()) if not v or max(v) <= t_now - 3600]:
+            _register_hits.pop(k, None)
+    if len(hits) >= REGISTER_LIMIT_PER_HOUR:
+        return oauth_error("too_many_requests", "Too many client registrations. Try again later.", status=429)
     try:
         body = await request.json()
     except Exception:
         return oauth_error("invalid_client_metadata", "Send JSON")
     uris = body.get("redirect_uris") or []
-    if not isinstance(uris, list) or not uris or not all(isinstance(u, str) and ok_redirect(u) for u in uris):
+    if not isinstance(uris, list) or not uris or len(uris) > 10 or not all(isinstance(u, str) and ok_redirect(u) for u in uris):
         return oauth_error("invalid_redirect_uri", "redirect_uris must be https (or http://localhost) URLs")
     method = body.get("token_endpoint_auth_method") or "none"
     if method not in ("none", "client_secret_post", "client_secret_basic"):
         method = "none"
+    _register_hits[ip].append(t_now)
+    prune_stale_clients()
     client_id = "pl_" + secrets.token_urlsafe(16)
     secret = secrets.token_urlsafe(32) if method != "none" else None
-    name = str(body.get("client_name") or "Claude")[:80]
+    name = str(body.get("client_name") or "AI Connector")[:80]
     with db() as c:
         c.execute("INSERT INTO oauth_clients VALUES (?,?,?,?,?)",
                   (client_id, name, json.dumps(uris), _hash(secret) if secret else None, now().isoformat()))
@@ -117,6 +144,7 @@ async def register(request: Request):
 def client(client_id: str):
     with db() as c:
         return c.execute("SELECT * FROM oauth_clients WHERE client_id=?", (client_id or "",)).fetchone()
+
 
 # ---------------------------------------------------------------- authorize (your approval)
 def _csrf(uid: int, params: str) -> str:
@@ -135,7 +163,7 @@ async def authorize(request: Request, response_type: str = "", client_id: str = 
                     scope: str = SCOPE, resource: str | None = None):
     cl = client(client_id)
     if not cl:
-        return _page("Can't connect", "This app isn't registered with Pocket Library. Remove the connector in Claude "
+        return _page("Can't connect", "This app isn't registered with Pocket Library. Remove the connector "
                      "and add it again.", status=400)
     if redirect_uri not in json.loads(cl["redirect_uris"]):
         return _page("Can't connect", "The app's return address doesn't match what it registered.", status=400)
@@ -150,12 +178,17 @@ async def authorize(request: Request, response_type: str = "", client_id: str = 
     params = urlencode({"client_id": client_id, "redirect_uri": redirect_uri, "code_challenge": code_challenge,
                         "state": state or "", "scope": scope or SCOPE})
     host = urlparse(redirect_uri).hostname or ""
-    who = "Claude" if host.endswith("claude.ai") or host.endswith("anthropic.com") else escape(cl["name"])
+    if host.endswith("claude.ai") or host.endswith("anthropic.com"):
+        who = "Claude"
+    elif host.endswith("chatgpt.com") or host.endswith("openai.com"):
+        who = "ChatGPT"
+    else:
+        who = escape(cl["name"])
     body = f"""<h1>Connect {who} to Pocket Library?</h1>
       <p class="lead">{who} is asking to read your recordings as <b>{escape(u['username'])}</b>.</p>
-      <ul><li>Search your recordings, transcripts and summaries</li><li>Read action items and Daily Highlights</li>
+      <ul><li>Search your recordings, transcripts, notes and summaries</li><li>Read action items, people and Daily Highlights</li>
         <li><b>Read only</b>: it can't change, delete or share anything</li></ul>
-      <p class="small">Returns to <code>{escape(host)}</code>. You can disconnect any time in Settings → Claude connector.</p>
+      <p class="small">Returns to <code>{escape(host)}</code>. You can disconnect any time in Settings → AI connectors.</p>
       <form method="post" action="/oauth/authorize">
         <input type="hidden" name="params" value="{escape(params)}"><input type="hidden" name="csrf" value="{_csrf(u['id'], params)}">
         <button name="decision" value="allow" class="primary">Allow</button>
@@ -170,7 +203,7 @@ async def authorize_decision(request: Request, params: str = Form(...), csrf: st
     if not u:
         raise HTTPException(401, "not signed in")
     if not hmac.compare_digest(csrf, _csrf(u["id"], params)):
-        raise HTTPException(400, "This approval page expired. Start again from Claude.")
+        raise HTTPException(400, "This approval page expired. Start again from your app.")
     from urllib.parse import parse_qs
     p = {k: v[0] for k, v in parse_qs(params, keep_blank_values=True).items()}
     cl = client(p.get("client_id", ""))
@@ -185,8 +218,9 @@ async def authorize_decision(request: Request, params: str = Form(...), csrf: st
         c.execute("INSERT INTO oauth_codes VALUES (?,?,?,?,?,?,?)",
                   (_hash(code), cl["client_id"], u["id"], p["redirect_uri"], p["code_challenge"], p.get("scope") or SCOPE,
                    (now() + CODE_TTL).isoformat()))
-    log.info("[%s] approved Claude connector for %s", u["username"], cl["name"])
+    log.info("[%s] approved OAuth connector for %s", u["username"], cl["name"])
     return _back(p["redirect_uri"], code=code, state=state)
+
 
 # ---------------------------------------------------------------- token
 def _client_auth(request: Request, form) -> tuple[str, str | None]:
@@ -214,13 +248,14 @@ def _issue(uid: int, cl, grant_id: int | None = None) -> dict:
             c.execute("UPDATE oauth_grants SET refresh_hash=?, refresh_expires_at=? WHERE id=?",
                       (_hash(refresh), (now() + REFRESH_TTL).isoformat(), grant_id))
         else:
-            name = f"{cl['name']} (connected {now().strftime('%b %-d')})"
+            dt = now()
+            name = f"{cl['name']} (connected {dt.strftime('%b')} {dt.day})"
             tid = c.execute("INSERT INTO api_tokens (user_id, name, token_hash, hint, created_at, scope, expires_at) "
                             "VALUES (?,?,?,?,?,?,?)", (uid, name[:60], token_hash(access), access[-4:],
-                                                         now().isoformat(), "connector", exp)).lastrowid
+                                                       now().isoformat(), "connector", exp)).lastrowid
             c.execute("INSERT INTO oauth_grants (user_id, client_id, token_id, refresh_hash, created_at, refresh_expires_at) "
                       "VALUES (?,?,?,?,?,?)", (uid, cl["client_id"], tid, _hash(refresh), now().isoformat(),
-                                              (now() + REFRESH_TTL).isoformat()))
+                                                (now() + REFRESH_TTL).isoformat()))
     return {"access_token": access, "token_type": "Bearer", "expires_in": int(ACCESS_TTL.total_seconds()),
             "refresh_token": refresh, "scope": SCOPE}
 
@@ -279,6 +314,7 @@ def forget_token(token_id: int):
     """Disconnecting a token in Settings also kills its refresh token."""
     with db() as c:
         c.execute("DELETE FROM oauth_grants WHERE token_id=?", (token_id,))
+
 
 # ---------------------------------------------------------------- page
 def _quote(s: str) -> str:

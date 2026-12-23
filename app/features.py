@@ -43,6 +43,9 @@ def init_feature_tables():
             updated_at TEXT, PRIMARY KEY (user_id, provider));
         CREATE TABLE IF NOT EXISTS sent_items (user_id INTEGER, rec_id TEXT, provider TEXT, item_key TEXT,
             external_id TEXT, at TEXT, PRIMARY KEY (user_id, rec_id, provider, item_key));
+        CREATE TABLE IF NOT EXISTS action_overrides (user_id INTEGER, rec_id TEXT, item_key TEXT,
+            done INTEGER, text TEXT, owner TEXT, due TEXT, deleted INTEGER DEFAULT 0,
+            source TEXT DEFAULT 'override', updated_at TEXT, PRIMARY KEY (user_id, rec_id, item_key));
         """)
 
 
@@ -70,6 +73,7 @@ USER_DEFAULTS = {
     "voice_id": True,         # recognise people by voice in new recordings
     "swipe_left": "delete",   # phone list: swipe a recording left / right to …
     "swipe_right": "archive",
+    "vault_sync": False,      # write YAML-frontmatter Markdown notes to OBSIDIAN_DIR / VAULT_DIR
 }
 
 
@@ -235,6 +239,13 @@ async def run_template(uid: int, rec_id: str, tid: str, job: dict | None = None)
     meta[tid] = {"name": t["name"], "created_at": now_iso(), "provider": ai.provider_for("summaries")}
     write_text(out / "index.json", json.dumps(meta, indent=2))
     index_folder(uid, folder)
+    from .automations import fire_webhooks, sync_to_vault
+    try:
+        sync_to_vault(uid, rec_id)
+    except Exception:
+        pass
+    spawn(fire_webhooks(uid, "summary.created", {"recording_id": rec_id, "title": e["title"], "template_id": tid,
+                                                 "template_name": t["name"], "markdown": md.strip()}))
     return {"template_id": tid, "name": t["name"], "markdown": md.strip()}
 
 
@@ -307,11 +318,17 @@ async def api_summary_create(request: Request, rec_id: str):
 @router.delete("/api/recordings/{rec_id}/summaries/{tid}")
 async def api_summary_delete(request: Request, rec_id: str, tid: str):
     u = require_user(request)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tid):
+        raise HTTPException(400, "invalid template id")
     folder = Path(entry_or_404(u, rec_id)["_folder"])
+    sdir = (folder / "summaries").resolve()
+    p = (sdir / f"{tid}.md").resolve()
+    if not p.is_relative_to(sdir):
+        raise HTTPException(400, "invalid template id")
     meta = summaries_meta(folder)
     meta.pop(tid, None)
-    write_text(folder / "summaries" / "index.json", json.dumps(meta, indent=2))
-    p = folder / "summaries" / f"{tid}.md"
+    if sdir.is_dir():
+        write_text(sdir / "index.json", json.dumps(meta, indent=2))
     if p.exists():
         p.unlink()
     index_folder(u["id"], folder)
@@ -417,9 +434,11 @@ async def run_speakers(uid: int, rec_id: str, job: dict | None = None) -> dict:
     excerpt = transcript_text([{**s, "speaker": f"<{s['label']}>"} for s in raw])[:ai.context_chars("speakers") // 2]
     owner = (rec.get("recorded_by") or {}).get("display_name") or ""
     known = voices.hints(uid)
+    from .automations import calendar_hints
+    cal_hint = calendar_hints(folder)
     already = "\n".join(f"<{l}> is {n} (recognised by voice)" for l, n in by_voice.items())
     prompt = (
-        (known + "\n\n" if known else "") + (already + "\n\n" if already else "") + 
+        (known + "\n\n" if known else "") + (cal_hint + "\n\n" if cal_hint else "") + (already + "\n\n" if already else "") +
         "Each speaker in this transcript is shown as <LABEL>. Work out each speaker's real name from the "
         "conversation: people addressing each other, introductions, sign-offs, context. "
         f"The person who made the recording is probably {owner!r} if that name fits.\n"
@@ -451,7 +470,7 @@ def item_key(text: str) -> str:
     return hashlib.sha1(re.sub(r"\W+", " ", text.lower()).strip().encode()).hexdigest()[:12]
 
 
-def action_items(folder: Path, rec: dict) -> list[dict]:
+def action_items(folder: Path, rec: dict, uid: int | None = None, rec_id: str | None = None) -> list[dict]:
     items, seen = [], set()
     summ = rec.get("summarizations")
     groups = summ.values() if isinstance(summ, dict) else summ if isinstance(summ, list) else []
@@ -464,7 +483,8 @@ def action_items(folder: Path, rec: dict) -> list[dict]:
                 seen.add(item_key(text))
                 items.append({"key": item_key(text), "text": text.strip(), "source": "pocket",
                               "done": bool(isinstance(a, dict) and (a.get("completed") or a.get("isCompleted"))),
-                              "owner": (a.get("assignee") or a.get("owner") or "") if isinstance(a, dict) else ""})
+                              "owner": (a.get("assignee") or a.get("owner") or "") if isinstance(a, dict) else "",
+                              "due": (a.get("due") or "") if isinstance(a, dict) else ""})
     try:
         extracted = json.loads((folder / "actions.json").read_text(encoding="utf-8"))
     except Exception:
@@ -474,6 +494,36 @@ def action_items(folder: Path, rec: dict) -> list[dict]:
             seen.add(item_key(a["text"]))
             items.append({"key": item_key(a["text"]), "text": a["text"], "source": "ai", "done": False,
                           "owner": a.get("owner") or "", "due": a.get("due") or ""})
+    rid = rec_id or rec.get("id")
+    if uid is not None and rid:
+        try:
+            with db() as c:
+                ov = {r["item_key"]: dict(r) for r in c.execute(
+                    "SELECT * FROM action_overrides WHERE user_id=? AND rec_id=?", (uid, rid)
+                ).fetchall()}
+        except Exception:
+            ov = {}
+        if ov:
+            merged = []
+            for it in items:
+                o = ov.pop(it["key"], None)
+                if o:
+                    if o.get("deleted"):
+                        continue
+                    if o.get("done") is not None:
+                        it["done"] = bool(o["done"])
+                    if o.get("text"):
+                        it["text"] = o["text"]
+                    if o.get("owner") is not None:
+                        it["owner"] = o["owner"]
+                    if o.get("due") is not None:
+                        it["due"] = o["due"]
+                merged.append(it)
+            for k, o in ov.items():
+                if not o.get("deleted") and o.get("source") == "user" and o.get("text"):
+                    merged.append({"key": k, "text": o["text"], "source": "user", "done": bool(o.get("done")),
+                                   "owner": o.get("owner") or "", "due": o.get("due") or ""})
+            items = merged
     return items
 
 
@@ -491,7 +541,7 @@ async def run_extract_actions(uid: int, rec_id: str, job: dict | None = None) ->
         "\"due\": \"date/time as said, or empty\"}]}. Empty list if none.\n\n" + header(e) + text))
     items = [i for i in (data.get("items") if isinstance(data, dict) else data) or [] if isinstance(i, dict) and i.get("text")]
     write_text(folder / "actions.json", json.dumps(items, indent=2, ensure_ascii=False))
-    return {"items": action_items(folder, rec)}
+    return {"items": action_items(folder, rec, uid=uid, rec_id=rec_id)}
 
 
 @router.get("/api/recordings/{rec_id}/actions")
@@ -502,11 +552,122 @@ async def api_actions(request: Request, rec_id: str):
         sent = defaultdict(list)
         for r in c.execute("SELECT provider, item_key FROM sent_items WHERE user_id=? AND rec_id=?", (u["id"], rec_id)):
             sent[r["item_key"]].append(r["provider"])
-    items = action_items(folder, rec)
+    items = action_items(folder, rec, uid=u["id"], rec_id=rec_id)
     for i in items:
         i["sent_to"] = sent.get(i["key"], [])
     return {"items": items, "ai_available": ai.available("actions"),
             "extracted": (folder / "actions.json").exists()}
+
+
+@router.post("/api/recordings/{rec_id}/actions")
+async def api_action_create(request: Request, rec_id: str):
+    u = require_user(request)
+    entry_or_404(u, rec_id)
+    body = await json_body(request)
+    text = " ".join(str(body.get("text") or "").split())[:500]
+    if not text:
+        raise HTTPException(400, "Enter a task description")
+    owner = str(body.get("owner") or "").strip()[:80]
+    due = str(body.get("due") or "").strip()[:80]
+    key = "u_" + secrets.token_hex(5)
+    with db() as c:
+        c.execute(
+            "INSERT INTO action_overrides (user_id, rec_id, item_key, done, text, owner, due, deleted, source, updated_at) "
+            "VALUES (?,?,?,0,?,?,?,0,'user',?)",
+            (u["id"], rec_id, key, text, owner, due, now_iso()),
+        )
+    return {"ok": True, "item": {"key": key, "text": text, "owner": owner, "due": due, "done": False, "source": "user", "sent_to": []}}
+
+
+@router.patch("/api/recordings/{rec_id}/actions/{key}")
+async def api_action_update(request: Request, rec_id: str, key: str):
+    u = require_user(request)
+    _, folder, rec, _ = load(u, rec_id)
+    body = await json_body(request)
+    existing = next((i for i in action_items(folder, rec, uid=u["id"], rec_id=rec_id) if i["key"] == key), None)
+    if not existing:
+        raise HTTPException(404, "action item not found")
+    done = int(bool(body["done"])) if "done" in body else int(bool(existing["done"]))
+    text = " ".join(str(body["text"]).split())[:500] if "text" in body and str(body["text"]).strip() else existing["text"]
+    owner = str(body["owner"]).strip()[:80] if "owner" in body else (existing.get("owner") or "")
+    due = str(body["due"]).strip()[:80] if "due" in body else (existing.get("due") or "")
+    src = existing.get("source") if existing.get("source") == "user" else "override"
+    with db() as c:
+        c.execute(
+            """INSERT INTO action_overrides (user_id, rec_id, item_key, done, text, owner, due, deleted, source, updated_at)
+               VALUES (?,?,?,?,?,?,?,0,?,?)
+               ON CONFLICT(user_id, rec_id, item_key) DO UPDATE SET
+               done=excluded.done, text=excluded.text, owner=excluded.owner, due=excluded.due,
+               deleted=0, updated_at=excluded.updated_at""",
+            (u["id"], rec_id, key, done, text, owner, due, src, now_iso()),
+        )
+    return {"ok": True, "item": {**existing, "done": bool(done), "text": text, "owner": owner, "due": due}}
+
+
+@router.delete("/api/recordings/{rec_id}/actions/{key}")
+async def api_action_delete(request: Request, rec_id: str, key: str):
+    u = require_user(request)
+    entry_or_404(u, rec_id)
+    with db() as c:
+        row = c.execute("SELECT source FROM action_overrides WHERE user_id=? AND rec_id=? AND item_key=?",
+                        (u["id"], rec_id, key)).fetchone()
+        if row and row["source"] == "user":
+            c.execute("DELETE FROM action_overrides WHERE user_id=? AND rec_id=? AND item_key=?",
+                      (u["id"], rec_id, key))
+        else:
+            c.execute(
+                """INSERT INTO action_overrides (user_id, rec_id, item_key, deleted, source, updated_at)
+                   VALUES (?,?,?,1,'override',?)
+                   ON CONFLICT(user_id, rec_id, item_key) DO UPDATE SET deleted=1, updated_at=excluded.updated_at""",
+                (u["id"], rec_id, key, now_iso()),
+            )
+    return {"ok": True}
+
+
+@router.get("/api/actions")
+async def api_actions_all(request: Request, status: str = "open", owner: str = "", q: str = ""):
+    """Cross-library Tasks view: all action items across the user's recordings."""
+    u = require_user(request)
+    with db() as c:
+        sent_map: dict[tuple[str, str], list[str]] = defaultdict(list)
+        for r in c.execute("SELECT rec_id, item_key, provider FROM sent_items WHERE user_id=?", (u["id"],)):
+            sent_map[(r["rec_id"], r["item_key"])].append(r["provider"])
+    mine = sorted([e for (uid, _), e in list(INDEX.items()) if uid == u["id"]],
+                  key=lambda e: e.get("recording_at") or "", reverse=True)
+    ql = q.strip().lower()
+    ol = owner.strip().lower()
+    items = []
+    owners = set()
+    open_count = done_count = 0
+    for e in mine:
+        folder = Path(e["_folder"])
+        try:
+            rec = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for it in action_items(folder, rec, uid=u["id"], rec_id=e["id"]):
+            if it.get("owner"):
+                owners.add(it["owner"])
+            if it["done"]:
+                done_count += 1
+            else:
+                open_count += 1
+            if status == "open" and it["done"]:
+                continue
+            if status == "done" and not it["done"]:
+                continue
+            if ol and ol not in (it.get("owner") or "").lower():
+                continue
+            if ql and ql not in (it["text"] + " " + (it.get("owner") or "") + " " + e["title"]).lower():
+                continue
+            items.append({
+                **it,
+                "rec_id": e["id"],
+                "recording_title": e["title"],
+                "recording_at": e.get("recording_at"),
+                "sent_to": sent_map.get((e["id"], it["key"]), []),
+            })
+    return {"items": items, "owners": sorted(owners), "open_count": open_count, "done_count": done_count}
 
 
 @router.post("/api/recordings/{rec_id}/actions/extract")
@@ -578,31 +739,8 @@ def corpus(uid: int):
 
 
 def search_chunks(uid: int, query: str, k: int = 12, rec_id: str | None = None) -> list[dict]:
-    chunks, toks, df, avg = corpus(uid)
-    q = tokens(query)
-    n = len(chunks)
-    scored = []
-    for c, t in zip(chunks, toks):
-        if rec_id and c["rec_id"] != rec_id:
-            continue
-        length = sum(t.values()) or 1
-        score = 0.0
-        for w in q:
-            if w in t:
-                idf = math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5))
-                score += idf * t[w] * 2.2 / (t[w] + 1.2 * (0.25 + 0.75 * length / avg))
-        if score > 0:
-            scored.append((score, c))
-    scored.sort(key=lambda x: -x[0])
-    out, per_rec = [], Counter()
-    for _, c in scored:  # keep variety: at most 4 chunks per recording
-        if per_rec[c["rec_id"]] >= 4 and not rec_id:
-            continue
-        per_rec[c["rec_id"]] += 1
-        out.append(c)
-        if len(out) >= k:
-            break
-    return out
+    from .search import search_chunks as _fts_search
+    return _fts_search(uid, query, k=k, rec_id=rec_id)
 
 
 def catalog(uid: int, limit: int = 200) -> str:
@@ -672,13 +810,15 @@ async def answer(uid: int, cid: int, question: str, job: dict) -> dict:
             extra_rule = "Cite [1] and include the [m:ss] timestamp of the moment you rely on, e.g. [1 @ 12:30]."
         else:
             job["progress"] = "Searching the recording…"
-            src_text, sources = number_sources(search_chunks(uid, question + " " + hist_txt[-300:], 16, rec_id))
+            from .search import search_chunks_hybrid
+            src_text, sources = number_sources(await search_chunks_hybrid(uid, question + " " + hist_txt[-300:], 16, rec_id))
             extra_rule = ""
         scope = f"The user is asking about one recording: {e['title']}."
     else:
         job["progress"] = "Searching your recordings…"
-        k = 30 if ai.provider_for("ask") == "gemini" else 10
-        src_text, sources = number_sources(search_chunks(uid, question + " " + hist_txt[-300:], k))
+        k = 10 if ai.provider_for("ask") == "ollama" else 30
+        from .search import search_chunks_hybrid
+        src_text, sources = number_sources(await search_chunks_hybrid(uid, question + " " + hist_txt[-300:], k))
         scope = ("The user is asking across their whole library. Here is the list of their recordings, newest first "
                  "(use it for questions about what/when/how many):\n" + catalog(uid))
         extra_rule = ""
@@ -702,10 +842,11 @@ async def deep_research(uid: int, cid: int, question: str, job: dict) -> dict:
         f"Their recordings:\n{catalog(uid, 150)}\n\nQuestion: {question}"))
     subqs = [q for q in (plan.get("questions") if isinstance(plan, dict) else plan) or [] if isinstance(q, str)][:6] or [question]
     gathered, seen = [], set()
-    per = 10 if ai.provider_for("research") == "gemini" else 5
+    per = 5 if ai.provider_for("research") == "ollama" else 10
+    from .search import search_chunks_hybrid
     for i, q in enumerate(subqs, 1):
         job["progress"] = f"Searching ({i}/{len(subqs)}): {q[:80]}"
-        for c in search_chunks(uid, q + " " + question, per, rec_filter):
+        for c in await search_chunks_hybrid(uid, q + " " + question, per, rec_filter):
             key = (c["rec_id"], c.get("start"))
             if key not in seen:
                 seen.add(key)
@@ -871,11 +1012,17 @@ async def api_settings(request: Request):
     u = require_user(request)
     s = user_settings(u["id"])
     cfg = ai.config()
+    from .automations import vault_dir
     return {**s, "ai": {f: ai.available(f) for f in ai.FEATURES},
-            "gemini_transcription": bool(GEMINI_API_KEY),
+            "gemini_transcription": bool(ai.gemini_api_key(cfg)),
+            "transcription_provider": ai.transcription_provider(cfg)[0],
+            "semantic_search": ai.semantic_enabled(),
+            "vault_available": vault_dir() is not None,
             "smtp_configured": bool(json.loads(setting("smtp") or "{}").get("host")),
             "ai_provider": {f: ai.provider_for(f) for f in ai.FEATURES},
-            "ai_models": {"gemini": cfg["gemini_model"], "ollama": cfg["ollama_model"]}}
+            "ai_models": {"gemini": cfg["gemini_model"], "openai": cfg["openai_model"],
+                          "anthropic": cfg["anthropic_model"], "openai_compat": cfg["openai_compat_model"],
+                          "ollama": cfg["ollama_model"]}}
 
 
 @router.put("/api/settings")
@@ -905,8 +1052,7 @@ async def api_settings_save(request: Request):
 @router.get("/api/admin/ai")
 async def api_admin_ai(request: Request):
     require_admin(request)
-    cfg = ai.config()
-    return {**cfg, "feature_names": ai.FEATURES}
+    return ai.public_config()
 
 
 @router.put("/api/admin/ai")
@@ -914,13 +1060,23 @@ async def api_admin_ai_save(request: Request):
     require_admin(request)
     body = await json_body(request)
     cur = json.loads(setting("ai") or "{}")
-    for k in ("provider", "gemini_model", "ollama_url", "ollama_model", "gemini_fallback_models"):
+    for k in ("provider", "gemini_model", "gemini_fallback_models", "openai_model", "openai_transcribe_model",
+              "anthropic_model", "openai_compat_url", "openai_compat_model", "ollama_url", "ollama_model",
+              "embedding_provider", "embedding_model"):
         if k in body:
             cur[k] = str(body[k] or "").strip()
-    if "fallback_to_ollama" in body:
-        cur["fallback_to_ollama"] = bool(body["fallback_to_ollama"])
+    for secret_k in ("gemini_api_key", "openai_api_key", "anthropic_api_key", "openai_compat_api_key"):
+        if secret_k in body:
+            val = str(body[secret_k] or "").strip()
+            if val and not val.startswith("••••"):
+                cur[secret_k] = val
+            elif body.get(f"clear_{secret_k}"):
+                cur.pop(secret_k, None)
+    for bk in ("fallback_to_ollama", "semantic_search"):
+        if bk in body:
+            cur[bk] = bool(body[bk])
     if isinstance(body.get("features"), dict):
-        cur["features"] = {f: p for f, p in body["features"].items() if f in ai.FEATURES and p in ("gemini", "ollama")}
+        cur["features"] = {f: p for f, p in body["features"].items() if f in ai.FEATURES and p in ai.PROVIDERS}
     set_setting("ai", json.dumps(cur))
     return await api_admin_ai(request)
 
@@ -942,6 +1098,9 @@ _auto_locks: dict[tuple, asyncio.Lock] = {}
 async def post_sync(uid: int, rec_id: str):
     """Runs after every sync of a recording. Only acts on recordings made after the user's
     automations were set up, so connecting an account never floods AI calls or emails."""
+    if len(_auto_locks) > 500:
+        for k in [k for k, lk in list(_auto_locks.items()) if not lk.locked()]:
+            _auto_locks.pop(k, None)
     lock = _auto_locks.setdefault((uid, rec_id), asyncio.Lock())
     async with lock:
         try:
@@ -966,6 +1125,13 @@ async def _post_sync(uid: int, rec_id: str):
     _, folder, rec, segs = load(u, rec_id)
     if not segs:
         return
+    from .automations import fire_webhooks, match_calendar_for_recording, sync_to_vault
+    if not is_processed(uid, rec_id, "calendar"):
+        mark_processed(uid, rec_id, "calendar")
+        try:
+            await match_calendar_for_recording(uid, rec_id, apply_title=True)
+        except Exception as ex:
+            log.debug("[%s] calendar match failed for %s: %s", u["username"], rec_id, ex)
     from .voices import available as voice_ok
     if s["auto_speakers"] and (ai.available("speakers") or (voice_ok() and s.get("voice_id", True))) \
             and not is_processed(uid, rec_id, "speakers"):
@@ -974,7 +1140,7 @@ async def _post_sync(uid: int, rec_id: str):
             await run_speakers(uid, rec_id)
         except Exception as ex:
             log.warning("[%s] auto speaker names failed for %s: %s", u["username"], rec_id, ex)
-    if s["auto_gemini"] and GEMINI_API_KEY and e.get("source") != "upload" and not is_processed(uid, rec_id, "gemini"):
+    if s["auto_gemini"] and ai.gemini_api_key() and e.get("source") != "upload" and not is_processed(uid, rec_id, "gemini"):
         audio = find_audio(folder)
         if audio:
             mark_processed(uid, rec_id, "gemini")
@@ -990,7 +1156,30 @@ async def _post_sync(uid: int, rec_id: str):
             await run_template(uid, rec_id, tid)
         except Exception as ex:
             log.warning("[%s] auto summary failed for %s: %s", u["username"], rec_id, ex)
+    from .search import embed_recording
+    if ai.semantic_enabled() and not is_processed(uid, rec_id, "embed"):
+        mark_processed(uid, rec_id, "embed")
+        try:
+            await embed_recording(uid, rec_id)
+        except Exception as ex:
+            log.debug("[%s] semantic embedding failed for %s: %s", u["username"], rec_id, ex)
+    try:
+        sync_to_vault(uid, rec_id)
+    except Exception as ex:
+        log.warning("[%s] vault sync failed for %s: %s", u["username"], rec_id, ex)
     from .integrations import auto_send
     await auto_send(uid, rec_id)
     from .delivery import maybe_email_summary
     await maybe_email_summary(uid, rec_id)
+    if not is_processed(uid, rec_id, "webhook"):
+        mark_processed(uid, rec_id, "webhook")
+        cur_e = INDEX.get((uid, rec_id)) or e
+        await fire_webhooks(uid, "recording.synced", {
+            "recording_id": rec_id,
+            "title": cur_e["title"],
+            "recording_at": cur_e.get("recording_at"),
+            "duration": cur_e.get("duration"),
+            "speakers": cur_e.get("speakers") or [],
+            "tags": [t["name"] for t in cur_e.get("tags") or [] if t.get("name")],
+            "preview": cur_e.get("preview") or "",
+        })

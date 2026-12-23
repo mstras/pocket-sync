@@ -16,6 +16,16 @@ Full guides are in [`docs/`](docs/README.md):
 - **Using it:** [The library](docs/library.md) · [AI features](docs/ai.md) · [People and voices](docs/people-and-voices.md) · [Phone and uploads](docs/phone-and-uploads.md) · [Sharing and exports](docs/sharing-and-exports.md) · [Email and Daily Highlights](docs/email-and-highlights.md) · [Task and notes apps](docs/apps.md) · [Claude connector](docs/claude.md)
 - **Reference:** [API](docs/api.md) · [Data and privacy](docs/data-and-privacy.md) · [Troubleshooting](docs/troubleshooting.md)
 
+## What's new in 1.6.0
+
+- **Multi-provider AI.** Use **OpenAI** (including audio transcription), **Anthropic Claude**, or any **OpenAI-compatible endpoint** (OpenRouter, Groq, LM Studio, vLLM) alongside Gemini and Ollama — per feature, with keys configurable in Settings → AI.
+- **Interactive Action Items & Tasks view.** Tick tasks off, add your own, and manage open commitments across your whole library in the new **Tasks** tab.
+- **People Directory & Meeting Prep.** Click anyone in the **People** tab to see their recordings, talk time, open tasks, and generate an AI **Meeting Prep** briefing.
+- **Pins, local tags, private notes & transcript edits.** Pin recordings, add local tags, write searchable private notes, and correct individual transcript segments or speakers without touching Pocket's raw data.
+- **SQLite FTS5 + Hybrid Semantic Search.** Instant incremental indexing with highlighted search snippets and optional vector embeddings.
+- **Obsidian Vault sync, Outgoing Webhooks, Calendar matching (.ics) & In-browser Recorder.**
+- **Expanded MCP connector (Claude & ChatGPT).** New people/notes tools, meeting prep prompts, and ChatGPT OAuth connector setup.
+
 ## What's new in 1.5.8
 
 - **Rename a recording.** Tap its title (or the pencil next to it) to give it your own name. Syncing from Pocket never overwrites it, and **Use Pocket's name** puts the original back.

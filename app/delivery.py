@@ -120,8 +120,10 @@ font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1d1b
 async def api_admin_email(request: Request):
     require_admin(request)
     cfg = smtp_config()
+    from .automations import vault_dir
     return {**{k: cfg.get(k, "") for k in ("host", "port", "security", "username", "from_addr")},
-            "password_set": bool(cfg.get("password")), "public_url": public_url()}
+            "password_set": bool(cfg.get("password")), "public_url": public_url(),
+            "vault_dir": str(vault_dir() or "")}
 
 
 @router.put("/api/admin/email")
@@ -139,6 +141,8 @@ async def api_admin_email_save(request: Request):
     set_setting("smtp", json.dumps(cfg))
     if "public_url" in body:
         set_setting("public_url", str(body["public_url"] or "").strip().rstrip("/"))
+    if "vault_dir" in body:
+        set_setting("vault_dir", str(body["vault_dir"] or "").strip())
     return await api_admin_email(request)
 
 
@@ -179,7 +183,7 @@ async def maybe_email_summary(uid: int, rec_id: str):
                    and ai.available("summaries")):
         return
     name, md = got
-    items = action_items(folder, rec)
+    items = action_items(folder, rec, uid=uid, rec_id=rec_id)
     body = md_to_html(md)
     if items and "action item" not in md.lower():
         body += md_to_html("## Action items\n" + "\n".join(f"- [ ] {i['text']}" for i in items))
@@ -224,7 +228,7 @@ async def run_highlights(uid: int, day: str | None, job: dict | None = None, ema
             _, folder, rec, segs = load(u, e["id"])
             got = best_summary(folder, [s["auto_template"]])
             body = got[1] if got else " ".join(x["text"] for x in segs)
-            items = action_items(folder, rec)
+            items = action_items(folder, rec, uid=uid, rec_id=e["id"])
             when = datetime.fromisoformat((e["recording_at"] or "").replace("Z", "+00:00")).astimezone(tz).strftime("%H:%M")
             parts.append(f"### {e['title']} ({when}, {round((e.get('duration') or 0) / 60)} min, id {e['id']})\n"
                          f"Speakers: {', '.join(e['speakers']) or 'unknown'}\n{body[:budget]}\n"
@@ -249,6 +253,11 @@ async def run_highlights(uid: int, day: str | None, job: dict | None = None, ema
                                          md_to_html(content), link), content)
         except Exception as ex:
             log.warning("[%s] highlights email failed: %s", u["username"], getattr(ex, "detail", ex))
+    from .automations import fire_webhooks
+    try:
+        await fire_webhooks(uid, "highlights.created", {"day": day, "recordings": [e["id"] for e in recs], "content": content.strip()})
+    except Exception:
+        pass
     return {"day": day, "content": content.strip(), "recordings": [e["id"] for e in recs]}
 
 
@@ -277,12 +286,17 @@ async def api_highlights_make(request: Request):
 
 
 _running_highlights: set = set()
+_failed_highlights: dict[tuple, float] = {}
 
 
 async def scheduler():
     """Every minute: produce Daily Highlights for users at their chosen local hour; tidy old exports."""
     while True:
         try:
+            t_now = time.time()
+            # Prune stale failure cooldowns so memory never grows unbounded
+            for k in [k for k, ts_ in list(_failed_highlights.items()) if t_now - ts_ > 3600]:
+                _failed_highlights.pop(k, None)
             for u in all_users():
                 s = user_settings(u["id"])
                 if not s["highlights_enabled"] or not ai.available("highlights"):
@@ -293,19 +307,28 @@ async def scheduler():
                     continue
                 now = datetime.now(tz)
                 day = now.strftime("%Y-%m-%d")
-                if now.hour != int(s["highlights_hour"]) or (u["id"], day) in _running_highlights:
+                key = (u["id"], day)
+                if now.hour != int(s["highlights_hour"]) or key in _running_highlights:
+                    continue
+                if t_now - _failed_highlights.get(key, 0.0) < 900:  # retry failed highlights after 15 min
                     continue
                 with db() as c:
                     if c.execute("SELECT 1 FROM highlights WHERE user_id=? AND day=?", (u["id"], day)).fetchone():
                         continue
-                _running_highlights.add((u["id"], day))
+                _running_highlights.add(key)
                 try:
                     await run_highlights(u["id"], day)
+                    _failed_highlights.pop(key, None)
                     log.info("[%s] Daily Highlights for %s done", u["username"], day)
                 except Exception as ex:
+                    _failed_highlights[key] = time.time()
                     log.warning("[%s] Daily Highlights failed: %s", u["username"], getattr(ex, "detail", ex))
+                finally:
+                    _running_highlights.discard(key)
             from .trash import purge_expired
             purge_expired()
+            from .oauth import prune_stale_clients
+            prune_stale_clients()
             exp = DATA_DIR / "exports"
             if exp.is_dir():
                 for f in exp.glob("*/*.zip"):
@@ -329,7 +352,7 @@ def export_doc(u: dict, rec_id: str, summary: str = "auto", transcript: bool = T
     when = (e.get("recording_at") or "")[:16].replace("T", " ")
     return {"title": e["title"], "meta": [x for x in [when, f"{round((e.get('duration') or 0) / 60)} min",
                                                        ", ".join(e["speakers"]) if e["speakers"] else ""] if x],
-            "summary_name": s_name, "summary_md": (s_md or "").strip(), "actions": action_items(folder, rec),
+            "summary_name": s_name, "summary_md": (s_md or "").strip(), "actions": action_items(folder, rec, uid=u["id"], rec_id=rec_id),
             "segments": segs if transcript else [], "folder": folder}
 
 

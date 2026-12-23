@@ -119,10 +119,11 @@ async def api_token_delete(request: Request, tid: int):
 
 # ---------------------------------------------------------------- MCP server
 INSTRUCTIONS = (
-    "Pocket Library holds the user's own recordings from their Pocket AI recorder (meetings, calls, voice memos), "
-    "with transcripts, summaries, action items and daily highlights. Use search_recordings to find what was said "
+    "Pocket Library holds the user's own recordings from their Pocket AI recorder and uploads (meetings, calls, voice memos), "
+    "with transcripts, summaries, action items, private notes, people and daily highlights. Use search_recordings to find what was said "
     "about a topic, person or company; list_recordings to browse by date, tag or speaker; get_recording for one "
-    "recording's summary, action items and transcript; get_transcript to page through a long transcript. "
+    "recording's summary, action items, notes and transcript; get_transcript to page through a long transcript; "
+    "list_people and get_person_history for contact context and meeting prep. "
     "Cite recordings by title and date, and include the [m:ss] timestamp and link when quoting. "
     "Dates are YYYY-MM-DD in the user's time zone."
 )
@@ -232,9 +233,12 @@ def get_recording(recording_id: str, ctx: Context, include_transcript: bool = Tr
              for tid, m in summaries_meta(folder).items() if (folder / "summaries" / f"{tid}.md").exists()}
     text = transcript_text(segs) if include_transcript else ""
     limit = max(2000, min(max_transcript_chars, 200000))
-    return json.dumps({**meta(e, tz), "pocket_summary": summ, "other_summaries": extra,
-                       "action_items": [{"text": i["text"], "done": i["done"], "owner": i.get("owner") or ""}
-                                        for i in action_items(folder, rec)],
+    from .meta import get_note, is_pinned
+    return json.dumps({**meta(e, tz), "pinned": is_pinned(u["id"], recording_id),
+                       "note": get_note(u["id"], recording_id),
+                       "pocket_summary": summ, "other_summaries": extra,
+                       "action_items": [{"text": i["text"], "done": i["done"], "owner": i.get("owner") or "", "due": i.get("due") or ""}
+                                        for i in action_items(folder, rec, uid=u["id"], rec_id=recording_id)],
                        "transcript": text[:limit], "transcript_chars": len(text),
                        "transcript_truncated": len(text) > limit}, ensure_ascii=False)
 
@@ -267,10 +271,10 @@ def get_action_items(ctx: Context, date_from: str = "", date_to: str = "", open_
     out = []
     for e in entries(u, date_from, date_to, "", speaker):
         _, folder, rec, _ = load(u, e["id"])
-        for i in action_items(folder, rec):
+        for i in action_items(folder, rec, uid=u["id"], rec_id=e["id"]):
             if open_only and i["done"]:
                 continue
-            out.append({"item": i["text"], "owner": i.get("owner") or "", "done": i["done"],
+            out.append({"item": i["text"], "owner": i.get("owner") or "", "due": i.get("due") or "", "done": i["done"],
                         "recording": e["title"], "recording_id": e["id"], "when": local(e.get("recording_at") or "", tz),
                         "link": link(e["id"])})
             if len(out) >= max(1, min(limit, 500)):
@@ -313,6 +317,84 @@ def library_overview(ctx: Context) -> str:
                        "hours": round(sum((e.get("duration") or 0) for e in es) / 3600, 1),
                        "tags": dict(tags.most_common(30)), "speakers": dict(spk.most_common(30)),
                        "time_zone": str(tz)}, ensure_ascii=False)
+
+
+@server.tool(title="List people", annotations=READ)
+def list_people(ctx: Context) -> str:
+    """List the people known in the user's People directory, with notes and how many recordings they appear in."""
+    u = who(ctx)
+    from .voices import people
+    ps = people(u["id"])
+    es = entries(u)
+    counts = {}
+    for e in es:
+        for sp in e["speakers"]:
+            k = sp.strip().lower()
+            counts[k] = counts.get(k, 0) + 1
+    out = [{"name": p["name"], "note": p.get("note") or "", "last_heard": p.get("last_heard"),
+            "recordings": counts.get(p["name"].strip().lower(), 0)} for p in ps]
+    return json.dumps({"count": len(out), "people": out}, ensure_ascii=False)
+
+
+@server.tool(title="Person history", annotations=READ)
+def get_person_history(name: str, ctx: Context, limit: int = 15) -> str:
+    """Recent recordings featuring a specific person plus open action items tied to them. Ideal for meeting prep."""
+    u = who(ctx)
+    tz = ZoneInfo(user_settings(u["id"])["timezone"])
+    es = entries(u, speaker=name)[:max(1, min(limit, 50))]
+    nl = name.strip().lower()
+    open_items = []
+    for e in es:
+        _, folder, rec, _ = load(u, e["id"])
+        for i in action_items(folder, rec, uid=u["id"], rec_id=e["id"]):
+            if not i["done"] and (nl in (i.get("owner") or "").lower() or nl in (i.get("text") or "").lower()):
+                open_items.append({"item": i["text"], "owner": i.get("owner") or "", "due": i.get("due") or "",
+                                   "recording": e["title"], "when": local(e.get("recording_at") or "", tz)})
+    return json.dumps({
+        "person": name,
+        "recordings": [{**meta(e, tz), "preview": (e.get("preview") or "")[:240]} for e in es],
+        "open_action_items": open_items,
+    }, ensure_ascii=False)
+
+
+@server.tool(title="Get recording notes", annotations=READ)
+def get_recording_notes(recording_id: str, ctx: Context) -> str:
+    """Read the user's private notes, custom tags and pinned status for a recording."""
+    u = who(ctx)
+    try:
+        e, _, _, _ = load(u, recording_id)
+    except Exception:
+        raise ToolError(f"No recording with id {recording_id!r}.")
+    from .meta import get_note, is_pinned, local_tags
+    return json.dumps({
+        "recording_id": recording_id,
+        "title": e["title"],
+        "pinned": is_pinned(u["id"], recording_id),
+        "note": get_note(u["id"], recording_id),
+        "local_tags": [t["name"] for t in local_tags(u["id"], recording_id)],
+    }, ensure_ascii=False)
+
+
+@server.prompt(title="Meeting prep")
+def meeting_prep(person: str) -> str:
+    """Prepare a briefing before meeting someone using your past recordings and open commitments."""
+    return (f"Use get_person_history for {person!r} and get_recording on the 2-3 most recent calls with them. "
+            f"Write a concise meeting prep brief covering: context, open action items, recent decisions, and "
+            f"suggested questions to ask.")
+
+
+@server.prompt(title="Weekly recap")
+def weekly_recap(days: int = 7) -> str:
+    """Summarize your recordings, decisions, and open follow-ups from the past week."""
+    return (f"Use list_recordings and get_daily_highlights for the last {days} days, plus get_action_items (open_only=true). "
+            f"Write an executive weekly recap organized by theme, decisions made, and open commitments.")
+
+
+@server.prompt(title="Open commitments")
+def open_commitments() -> str:
+    """List everything you or others committed to across recent recordings."""
+    return ("Call get_action_items with open_only=true and group the results by owner and urgency, "
+            "citing each recording title and date.")
 
 
 mcp_app = server.streamable_http_app(

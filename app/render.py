@@ -1,10 +1,13 @@
-"""Rendering, file and Gemini helpers shared by the sync engine and the web API."""
+"""Rendering, file, transcript-edit, and audio transcription helpers."""
 from __future__ import annotations
 
 import json
 import re
 import time
 from pathlib import Path
+
+import httpx
+
 
 def slug(s: str, n: int = 60) -> str:
     s = re.sub(r"[^\w\s-]", "", s or "").strip()
@@ -26,7 +29,6 @@ def render_transcript(rec: dict) -> str | None:
     segs = ((rec.get("transcript") or {}).get("segments")) or []
     if not segs:
         return None
-    # Units aren't documented; if timestamps run far past the duration, treat them as ms.
     dur = float(rec.get("duration") or 0)
     max_end = max(float(s.get("end") or 0) for s in segs)
     scale = 1000.0 if dur and max_end > dur * 10 else 1.0
@@ -88,10 +90,12 @@ def write_text(path: Path, content: str | None):
     tmp.write_text(content, encoding="utf-8")
     tmp.replace(path)
 
+
 def find_audio(folder: Path) -> Path | None:
     return next((p for p in folder.glob("audio.*") if not p.name.endswith((".part", ".tmp"))), None)
 
-# ---------------------------------------------------------------- gemini
+
+# ---------------------------------------------------------------- audio transcription
 GEMINI_PROMPT = (
     "Transcribe this audio recording verbatim in its original language. "
     "Identify distinct speakers as Speaker 1, Speaker 2, etc. (use real names only if they are "
@@ -105,7 +109,6 @@ def gemini_transcribe_sync(audio: Path, api_key: str, model: str, fallbacks: lis
                            mime_type: str | None = None) -> str:
     """Transcribe with Gemini; retries and falls back to other models when Gemini is overloaded."""
     from google import genai
-
     from .ai import with_retries_sync
 
     g = genai.Client(api_key=api_key)
@@ -125,6 +128,57 @@ def gemini_transcribe_sync(audio: Path, api_key: str, model: str, fallbacks: lis
             g.files.delete(name=f.name)
         except Exception:
             pass
+
+
+def openai_transcribe_sync(audio: Path, api_key: str, model: str, base_url: str = "https://api.openai.com/v1",
+                           mime_type: str | None = None) -> str:
+    """Transcribe with OpenAI (Whisper / gpt-4o-transcribe) or an OpenAI-compatible audio endpoint."""
+    url = base_url.rstrip("/") + "/audio/transcriptions"
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    with audio.open("rb") as fh:
+        files = {"file": (audio.name, fh, mime_type or "audio/mp4")}
+        data = {"model": model, "response_format": "verbose_json"}
+        with httpx.Client(timeout=600) as c:
+            r = c.post(url, headers=headers, data=data, files=files)
+            if r.status_code == 400:
+                # Some models (e.g. gpt-4o-mini-transcribe) only accept response_format=json
+                fh.seek(0)
+                r = c.post(url, headers=headers, data={"model": model, "response_format": "json"}, files=files)
+            r.raise_for_status()
+            payload = r.json()
+    segs = payload.get("segments") or []
+    if segs:
+        lines = []
+        for s in segs:
+            txt = (s.get("text") or "").strip()
+            if not txt:
+                continue
+            spk = s.get("speaker") or "Speaker 1"
+            lines.append(f"**{spk}** [{fmt_ts(float(s.get('start') or 0))}]\n{txt}")
+        if lines:
+            return "\n\n".join(lines) + "\n"
+    txt = (payload.get("text") or "").strip()
+    return f"**Speaker 1** [00:00:00]\n{txt}\n" if txt else ""
+
+
+def transcribe_audio_sync(audio: Path, provider: str, cfg: dict, mime_type: str | None = None) -> str:
+    from . import ai
+    if provider == "gemini":
+        return gemini_transcribe_sync(
+            audio, ai.gemini_api_key(cfg), cfg["gemini_model"],
+            ai.fallback_models(cfg)[1:], mime_type=mime_type,
+        )
+    if provider == "openai":
+        return openai_transcribe_sync(
+            audio, ai.openai_api_key(cfg), cfg.get("openai_transcribe_model") or "whisper-1",
+            base_url="https://api.openai.com/v1", mime_type=mime_type,
+        )
+    if provider == "openai_compat":
+        return openai_transcribe_sync(
+            audio, ai.compat_api_key(cfg), cfg.get("openai_transcribe_model") or "whisper-1",
+            base_url=cfg["openai_compat_url"], mime_type=mime_type,
+        )
+    raise RuntimeError(f"Audio transcription isn't supported by provider {provider!r}")
 
 
 def segments(rec: dict) -> list[dict]:
@@ -148,11 +202,28 @@ def speaker_map(folder: Path) -> dict:
         return {}
 
 
+def edits_map(folder: Path) -> dict:
+    """Per-segment transcript corrections / speaker reassignments: {'0': {'text': ..., 'speaker': ...}}."""
+    try:
+        data = json.loads((folder / "edits.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
 def named_segments(rec: dict, folder: Path) -> list[dict]:
     segs = segments(rec)
     names = speaker_map(folder)
-    if names:
-        for s in segs:
-            if names.get(s["label"]):
-                s["speaker"] = names[s["label"]]
+    edits = edits_map(folder)
+    for i, s in enumerate(segs):
+        if names and names.get(s["label"]):
+            s["speaker"] = names[s["label"]]
+        ed = edits.get(str(i))
+        if isinstance(ed, dict):
+            if ed.get("text"):
+                s["text"] = ed["text"]
+                s["edited"] = True
+            if ed.get("speaker"):
+                s["speaker"] = ed["speaker"]
+                s["edited"] = True
     return segs

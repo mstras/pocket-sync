@@ -20,10 +20,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install only the listed requirements and import the app
+      - name: Install requirements and run test suite
         run: |
-          pip install -r requirements.txt
+          pip install -r requirements.txt pytest
           DATA_DIR=$RUNNER_TEMP/data python -c "import app.main"
+          PYTHONPATH=. pytest -q
 
       # Pull build tools and the base image from Google's Docker Hub mirror: GitHub's shared runners
       # often hit Docker Hub's anonymous rate limit (HTTP 429).

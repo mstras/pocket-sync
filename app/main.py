@@ -67,13 +67,16 @@ logging.getLogger("httpx").setLevel(logging.WARNING)  # don't log every outgoing
 
 # ---------------------------------------------------------------- database
 def db() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=15000")
     return conn
 
 
 def init_db():
     with db() as c:
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("PRAGMA synchronous=NORMAL")
         c.execute("""CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL,
             pw_hash TEXT NOT NULL, is_admin INTEGER DEFAULT 0,
@@ -299,10 +302,11 @@ async def download_audio(u: dict, rec_id: str, folder: Path) -> Path | None:
 
 
 async def run_gemini(rec: dict, folder: Path, audio: Path):
-    log.info("%s: transcribing with %s", rec.get("id"), GEMINI_MODEL)
     from . import ai
     cfg = ai.config()
-    text = await asyncio.to_thread(gemini_transcribe_sync, audio, GEMINI_API_KEY, cfg["gemini_model"],
+    key = ai.gemini_api_key(cfg)
+    log.info("%s: transcribing with %s", rec.get("id"), cfg["gemini_model"])
+    text = await asyncio.to_thread(gemini_transcribe_sync, audio, key, cfg["gemini_model"],
                                    ai.fallback_models(cfg)[1:])
     write_text(folder / "transcript.gemini.md", f"# {rec.get('title') or 'Untitled'}\n\n{text}")
 
@@ -315,6 +319,9 @@ async def sync_recording(u: dict, rec_id: str, force: bool = False, listed: dict
     from .trash import is_tombstoned
     if is_tombstoned(uid, rec_id):
         return  # the user deleted it here; don't download it again
+    if len(locks) > 500:
+        for k in [k for k, lk in list(locks.items()) if not lk.locked()]:
+            locks.pop(k, None)
     async with locks.setdefault((uid, rec_id), asyncio.Lock()):
         state = get_state(uid, rec_id)
         audio_ok = not DOWNLOAD_AUDIO or (state and state["has_audio"] and state["folder"]
@@ -343,8 +350,9 @@ async def sync_recording(u: dict, rec_id: str, force: bool = False, listed: dict
             except Exception as e:
                 log.warning("[%s] %s: audio download failed: %s", u["username"], rec_id, e)
 
+        from . import ai
         gemini_done = bool(state and state["gemini_done"])
-        if TRANSCRIBE_WITH == "gemini" and audio and not gemini_done and GEMINI_API_KEY:
+        if TRANSCRIBE_WITH == "gemini" and audio and not gemini_done and ai.gemini_api_key():
             try:
                 await run_gemini(rec, folder, audio)
                 gemini_done = True
@@ -363,11 +371,17 @@ def remove_recording(u: dict, rec_id: str):
     if state and state["folder"] and Path(state["folder"]).exists():
         dest = user_dir(u) / "deleted" / Path(state["folder"]).name
         dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            dest = dest.with_name(f"{dest.name}_{int(time.time())}")
         shutil.move(state["folder"], dest)  # keep a copy; never hard-delete
         log.info("[%s] %s deleted in Pocket; moved local copy to %s", u["username"], rec_id, dest)
     INDEX.pop((u["id"], rec_id), None)
     with db() as c:
         c.execute("DELETE FROM recordings WHERE user_id=? AND id=?", (u["id"], rec_id))
+    from .archive import unarchive_quietly
+    unarchive_quietly(u["id"], rec_id)
+    from .trash import forget_related
+    forget_related(u["id"], rec_id)
 
 
 poll_status: dict[int, dict] = defaultdict(dict)
@@ -429,11 +443,22 @@ def index_folder(uid: int, folder: Path):
     extra = " ".join(p.read_text(encoding="utf-8") for p in (folder / "summaries").glob("*.md")) \
         if (folder / "summaries").is_dir() else ""
     speakers = sorted({s["speaker"] for s in segs})
+    from .meta import get_note, is_pinned, local_tags
+    pocket_tags = [{"name": t.get("name"), "color": t.get("color")} for t in rec.get("tags") or [] if t.get("name")]
+    seen_tags = {t["name"].lower() for t in pocket_tags}
+    merged_tags = list(pocket_tags)
+    for lt in local_tags(uid, rec["id"]):
+        if lt["name"].lower() not in seen_tags:
+            merged_tags.append(lt)
+            seen_tags.add(lt["name"].lower())
+    note = get_note(uid, rec["id"])
+    pinned = is_pinned(uid, rec["id"])
+    title = mine or original
     INDEX[(uid, rec["id"])] = {
-        "id": rec["id"], "title": mine or original, "original_title": original, "renamed": bool(mine),
+        "id": rec["id"], "title": title, "original_title": original, "renamed": bool(mine),
         "recording_at": rec.get("recording_at") or rec.get("created_at"),
         "duration": rec.get("duration") or 0, "language": rec.get("language"),
-        "tags": [{"name": t.get("name"), "color": t.get("color")} for t in rec.get("tags") or []],
+        "tags": merged_tags, "pinned": pinned, "has_note": bool(note.strip()),
         "speakers": speakers, "_folder": str(folder),
         "has_audio": find_audio(folder) is not None,
         "has_gemini": (folder / "transcript.gemini.md").exists(),
@@ -445,10 +470,13 @@ def index_folder(uid: int, folder: Path):
         "_sha256": rec.get("sha256"),
         "preview": next((l.strip() for l in summary.splitlines()[1:] if l.strip() and not l.startswith("#")),
                         segs[0]["text"] if segs else ""),
-        "_search": " ".join([mine or "", original, summary, extra, " ".join(speakers),
-                             " ".join(t.get("name") or "" for t in rec.get("tags") or []),
+        "_search": " ".join([mine or "", original, summary, extra, note, " ".join(speakers),
+                             " ".join(t["name"] for t in merged_tags),
                              " ".join(s["text"] for s in segs)]).lower(),
     }
+    from .search import index_recording
+    index_recording(uid, rec["id"], folder, title, (rec.get("recording_at") or rec.get("created_at") or "")[:10],
+                    speakers, [t["name"] for t in merged_tags], note=note)
 
 
 def build_index():
@@ -549,6 +577,12 @@ async def lifespan(_: FastAPI):
     init_voice_tables()
     from .oauth import init_oauth_tables
     init_oauth_tables()
+    from .meta import init_meta_tables
+    init_meta_tables()
+    from .search import init_search_tables
+    init_search_tables()
+    from .automations import init_automation_tables
+    init_automation_tables()
     bootstrap()
     build_index()
     from .uploads import resume_pending
@@ -596,7 +630,12 @@ async def webhook(request: Request):
         owner = next((u for u in all_users() if u["is_admin"] and u["pocket_api_key"]), None)
     if not owner:
         raise HTTPException(401, "bad signature")
-    payload = json.loads(raw or b"{}")
+    try:
+        payload = json.loads(raw or b"{}")
+        if not isinstance(payload, dict):
+            raise ValueError("not an object")
+    except ValueError:
+        raise HTTPException(400, "invalid JSON payload")
     event = payload.get("event", "")
     rec_id = (payload.get("recording") or {}).get("id")
     if not rec_id:
@@ -631,6 +670,10 @@ async def login(request: Request, username: str = Form(...), password: str = For
     keep = f"&next={quote(nxt, safe='')}" if nxt else ""
     recent = [t for t in failed_logins[ip] if t > time.time() - 600]
     failed_logins[ip] = recent
+    if len(failed_logins) > 500:
+        cutoff = time.time() - 600
+        for k in [k for k, v in list(failed_logins.items()) if not v or max(v) <= cutoff]:
+            failed_logins.pop(k, None)
     if len(recent) >= 10:
         return RedirectResponse("/login?error=locked" + keep, status_code=303)
     u = get_user_by_name(username.strip())
@@ -675,7 +718,10 @@ async def api_me(request: Request):
     proto = request.headers.get("x-forwarded-proto")
     if proto:
         base = re.sub(r"^https?", proto, base)
-    return {**user_public(u), "version": __version__, "webhook_url": f"{base}/webhook", "gemini_available": bool(GEMINI_API_KEY),
+    from . import ai
+    return {**user_public(u), "version": __version__, "webhook_url": f"{base}/webhook",
+            "gemini_available": bool(ai.gemini_api_key()),
+            "transcription_available": ai.transcription_provider()[0] is not None,
             "last_poll": poll_status.get(u["id"])}
 
 
@@ -774,8 +820,20 @@ async def api_delete_user(request: Request, uid: int):
     if not u:
         raise HTTPException(404, "user not found")
     with db() as c:
-        c.execute("DELETE FROM recordings WHERE user_id=?", (uid,))
+        for (cid,) in c.execute("SELECT id FROM chats WHERE user_id=?", (uid,)).fetchall():
+            c.execute("DELETE FROM chat_messages WHERE chat_id=?", (cid,))
+        for tbl in ("recordings", "user_settings", "templates", "chats", "processed", "highlights",
+                    "integrations", "sent_items", "api_tokens", "oauth_grants", "oauth_codes",
+                    "shares", "people", "voiceprints", "archived", "tombstones", "custom_titles",
+                    "action_overrides", "recording_pins", "recording_notes", "recording_tags",
+                    "outgoing_webhooks", "calendar_feeds"):
+            try:
+                c.execute(f"DELETE FROM {tbl} WHERE user_id=?", (uid,))
+            except sqlite3.OperationalError:
+                pass
         c.execute("DELETE FROM users WHERE id=?", (uid,))
+    from .search import remove_user
+    remove_user(uid)
     for k in [k for k in INDEX if k[0] == uid]:
         INDEX.pop(k)
     if user_dir(u).exists():  # keep their files, out of the way
@@ -788,12 +846,15 @@ async def api_delete_user(request: Request, uid: int):
 # ---------------------------------------------------------------- recordings api
 @app.get("/api/recordings")
 async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = "",
-                   date_from: str = "", date_to: str = "", archived: int = 0):
+                   date_from: str = "", date_to: str = "", archived: int = 0, pinned: int = 0):
     u = require_user(request)
+    from . import ai
     from .archive import archived_ids
+    from .search import search_library
     arch = archived_ids(u["id"])
     mine = [e for (uid, _), e in INDEX.items() if uid == u["id"]]
     terms = [t for t in q.lower().split() if t]
+    fts_hits = search_library(u["id"], q) if terms else {}
     out = []
     for e in mine:
         is_arch = e["id"] in arch
@@ -802,8 +863,14 @@ async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = 
             continue
         if not archived and is_arch and not terms:
             continue
-        if terms and not all(t in e["_search"] for t in terms):
+        if pinned and not e.get("pinned"):
             continue
+        if terms:
+            if fts_hits:
+                if e["id"] not in fts_hits and not all(t in e["_search"] for t in terms):
+                    continue
+            elif not all(t in e["_search"] for t in terms):
+                continue
         if tag and tag not in {t["name"] for t in e["tags"]}:
             continue
         if speaker and speaker not in e["speakers"]:
@@ -811,8 +878,14 @@ async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = 
         day = (e["recording_at"] or "")[:10]
         if (date_from and day < date_from) or (date_to and day > date_to):
             continue
-        out.append({**public(e), "archived": is_arch})
-    out.sort(key=lambda e: e["recording_at"] or "", reverse=True)
+        item = {**public(e), "archived": is_arch}
+        if fts_hits.get(e["id"]):
+            item["snippet"] = fts_hits[e["id"]]
+        out.append(item)
+    if not terms and not archived:
+        out.sort(key=lambda e: (1 if e.get("pinned") else 0, e["recording_at"] or ""), reverse=True)
+    else:
+        out.sort(key=lambda e: e["recording_at"] or "", reverse=True)
     tags = sorted({t["name"]: t for e in mine for t in e["tags"] if t["name"]}.values(),
                   key=lambda t: t["name"].lower())
     speakers = sorted({s for e in mine for s in e["speakers"]})
@@ -820,7 +893,10 @@ async def api_list(request: Request, q: str = "", tag: str = "", speaker: str = 
         in_trash = c.execute("SELECT COUNT(*) FROM tombstones WHERE user_id=? AND purged=0", (u["id"],)).fetchone()[0]
     return {"recordings": out, "tags": tags, "speakers": speakers, "total": len(mine), "trash": in_trash,
             "archived": len(arch & {e["id"] for e in mine}),
-            "gemini_available": bool(GEMINI_API_KEY), "pocket_connected": bool(u["pocket_api_key"])}
+            "pinned": sum(1 for e in mine if e.get("pinned") and e["id"] not in arch),
+            "gemini_available": bool(ai.gemini_api_key()),
+            "transcription_available": ai.transcription_provider()[0] is not None,
+            "pocket_connected": bool(u["pocket_api_key"])}
 
 
 @app.put("/api/recordings/{rec_id}/title")
@@ -851,7 +927,15 @@ async def api_detail(request: Request, rec_id: str):
     read = lambda n: (folder / n).read_text(encoding="utf-8") if (folder / n).exists() else None
     state = get_state(u["id"], rec_id)
     from .archive import is_archived
-    return {**public(e), "archived": is_archived(u["id"], rec_id),
+    from .meta import get_note, is_pinned, local_tags
+    cal = None
+    if (folder / "calendar.json").exists():
+        try:
+            cal = json.loads((folder / "calendar.json").read_text(encoding="utf-8"))
+        except Exception:
+            cal = None
+    return {**public(e), "archived": is_archived(u["id"], rec_id), "pinned": is_pinned(u["id"], rec_id),
+            "note": get_note(u["id"], rec_id), "local_tags": local_tags(u["id"], rec_id), "calendar": cal,
             "segments": named_segments(rec, folder), "summary_md": read("summary.md"),
             "gemini_md": read("transcript.gemini.md"), "synced_at": state["synced_at"] if state else None}
 
@@ -880,8 +964,9 @@ async def api_resync(request: Request, rec_id: str):
 @app.post("/api/recordings/{rec_id}/gemini")
 async def api_gemini(request: Request, rec_id: str):
     u = require_user(request)
-    if not GEMINI_API_KEY:
-        raise HTTPException(400, "GEMINI_API_KEY is not set")
+    from . import ai
+    if not ai.gemini_api_key():
+        raise HTTPException(400, "Gemini API key is not set (add it in Settings → AI or .env)")
     folder = Path(entry_or_404(u, rec_id)["_folder"])
     audio = find_audio(folder)
     if not audio:
@@ -909,7 +994,8 @@ async def api_sync_mine(request: Request):
 @app.post("/sync")
 async def admin_sync_all(request: Request, full: bool = False):
     """Sync every connected user. Accepts an admin session or Authorization: Bearer $ADMIN_TOKEN."""
-    if not (ADMIN_TOKEN and request.headers.get("Authorization") == f"Bearer {ADMIN_TOKEN}"):
+    auth_hdr = request.headers.get("Authorization") or ""
+    if not (ADMIN_TOKEN and hmac.compare_digest(auth_hdr, f"Bearer {ADMIN_TOKEN}")):
         require_admin(request)
 
     async def run():
@@ -929,6 +1015,9 @@ from . import archive as _archive  # noqa: E402
 from . import shares as _shares  # noqa: E402
 from . import voices as _voices  # noqa: E402
 from . import oauth as _oauth  # noqa: E402
+from . import meta as _meta  # noqa: E402
+from . import search as _search  # noqa: E402
+from . import automations as _automations  # noqa: E402
 
 app.include_router(_features.router)
 app.include_router(_delivery.router)
@@ -941,6 +1030,9 @@ app.include_router(_archive.router)
 app.include_router(_shares.router)
 app.include_router(_voices.router)
 app.include_router(_oauth.router)
+app.include_router(_meta.router)
+app.include_router(_search.router)
+app.include_router(_automations.router)
 app.add_middleware(_connector.MCPGate)  # /mcp → read-only MCP server for Claude
 
 

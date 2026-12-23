@@ -16,6 +16,10 @@ const I = {
   unarchive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M12 17v-5m-2.5 2.5L12 12l2.5 2.5"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
   print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>',
+  tasks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>',
+  people: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 5a3 3 0 0 1 0 6M18 15c1.8.5 3 2 3.5 5"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
 };
 const enc = encodeURIComponent;
 PF.icons = I;
@@ -111,15 +115,17 @@ function templateSelect(list, selected, empty) {
     `<optgroup label="${esc(c)}">${ts.map(t => `<option value="${esc(t.id)}"${t.id === selected ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</optgroup>`).join("");
 }
 
-/* ---------------- nav: Library / Ask / Highlights */
+/* ---------------- nav: Library / Tasks / People / Ask / Highlights */
 PF.view = "library";
 PF.initNav = () => {
   const nav = document.createElement("div"); nav.className = "nav"; nav.id = "nav";
-  nav.innerHTML = `<button data-v="library" aria-pressed="true">${I.lib}Library</button><button data-v="ask" aria-pressed="false">${I.chat}Ask</button><button data-v="highlights" aria-pressed="false">${I.sun}Highlights</button>`;
+  nav.innerHTML = `<button data-v="library" aria-pressed="true">${I.lib}Library</button><button data-v="tasks" aria-pressed="false">${I.tasks}Tasks</button><button data-v="people" aria-pressed="false">${I.people}People</button><button data-v="ask" aria-pressed="false">${I.chat}Ask</button><button data-v="highlights" aria-pressed="false">${I.sun}Highlights</button>`;
   document.querySelector(".brand").after(nav);
   nav.onclick = e => { const b = e.target.closest("button"); if (b) PF.show(b.dataset.v, true); };
   const bulk = document.createElement("div"); bulk.className = "bulkbar"; bulk.id = "bulkbar";
   document.querySelector(".side").appendChild(bulk);
+  const rb = document.getElementById("recordBtn");
+  if (rb) rb.onclick = () => PF.openRecorder();
 };
 PF.phone = () => matchMedia("(max-width:820px)").matches;
 // Back to the library. Uses the browser's history when we put an entry there; when the app was opened
@@ -142,7 +148,11 @@ PF.show = (v, push, arg) => {
   audio.pause();
   if (push) history.pushState({ v, pushed: true }, "", "#" + v + (arg ? "/" + arg : ""));
   $("#app").classList.add("detail");
-  if (v === "ask") PF.askView(arg); else if (v === "trash") PF.trashView(); else PF.highlightsView(arg);
+  if (v === "ask") PF.askView(arg);
+  else if (v === "trash") PF.trashView();
+  else if (v === "tasks") PF.tasksView();
+  else if (v === "people") PF.peopleView(arg);
+  else PF.highlightsView(arg);
 };
 const backBtn = `<button class="back" data-back><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>Library</button>`;
 function wireBack(root) { root.querySelectorAll("[data-back]").forEach(b => b.onclick = () => PF.goBack()); }
@@ -162,6 +172,33 @@ PF.decorateDetail = async (d) => {
     <hr><label><input type="checkbox" id="exTr" checked> Include transcript</label>`,
     (fmt, b, m) => { const tr = m.querySelector("#exTr")?.checked ? 1 : 0; location.href = `/api/recordings/${enc(d.id)}/export/${fmt}?transcript=${tr}`; });
   PF.wireTitle(d);
+  // Pin / Unpin button
+  const pin = document.createElement("span"); pin.className = "menuwrap";
+  pin.innerHTML = `<button class="iconbtn${d.pinned ? " pinned" : ""}" title="${d.pinned ? "Unpin" : "Pin to top"}" aria-label="${d.pinned ? "Unpin" : "Pin"}">${I.pin}</button>`;
+  acts.appendChild(pin);
+  pin.firstChild.onclick = async () => {
+    try {
+      await api(`/api/recordings/${enc(d.id)}/pin`, { method: d.pinned ? "DELETE" : "POST" });
+      d.pinned = !d.pinned; if (state.cur?.id === d.id) state.cur.pinned = d.pinned;
+      pin.firstChild.classList.toggle("pinned", d.pinned);
+      pin.firstChild.title = d.pinned ? "Unpin" : "Pin to top";
+      toast(d.pinned ? "Pinned to top" : "Unpinned"); loadList();
+    } catch (err) { toast(err.message); }
+  };
+  // Local tags: add & remove
+  const addTag = $("#addTagBtn");
+  if (addTag) addTag.onclick = () => {
+    const name = prompt("Add a tag (e.g. Q1, Follow-up, Product):");
+    if (!name || !name.trim()) return;
+    api(`/api/recordings/${enc(d.id)}/tags`, jsonOpts("POST", { name: name.trim() }))
+      .then(() => { toast("Tag added"); openRec(d.id, false, true); loadList(); })
+      .catch(err => toast(err.message));
+  };
+  document.querySelectorAll("#recMeta [data-rmtag]").forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    try { await api(`/api/recordings/${enc(d.id)}/tags/${enc(b.dataset.rmtag)}`, { method: "DELETE" });
+      toast("Tag removed"); openRec(d.id, false, true); loadList(); } catch (err) { toast(err.message); }
+  });
   const shr = document.createElement("span"); shr.className = "menuwrap";
   shr.innerHTML = `<button class="iconbtn" title="Share a link" aria-label="Share a link">${I.link}<span class="lbl">Share</span></button>`;
   acts.appendChild(shr);
@@ -212,15 +249,58 @@ PF.summaryTab = async (B, d) => {
         <p class="desc" id="tplDesc"></p><div id="tplWork"></div></div>
       ${o ? (o.meta ? `<div class="summeta"><span>${esc(o.meta.provider || "AI")} · ${esc(ago(o.meta.created_at))}</span><button data-del="${esc(o.id)}">Delete</button></div>` : "") + PF.md(o.md)
           : `<div class="note">${S.ai_available ? "No summary yet. Pick a template above to write one." : "Pocket hasn't made a summary for this recording yet."}</div>`}
+      <div class="note-card">
+        <div class="note-card-h"><span>Private notes</span><span id="noteStat" style="margin-left:auto;font-weight:400;text-transform:none;letter-spacing:0"></span></div>
+        <textarea id="recNote" placeholder="Jot down private notes about this recording (kept across syncs and searchable)…">${esc(d.note || "")}</textarea>
+      </div>
       <div class="actions-h"><h2 class="md" style="font:600 12px/1 var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--ink-3)">Action items</h2>
         ${A.ai_available ? `<button class="mini" id="findAI">${I.spark}${A.extracted ? "Find again" : "Find with AI"}</button>` : ""}
         ${connected.length && A.items.some(i => !i.done) ? `<span class="menuwrap"><button class="mini" id="sendAll">${I.share}Send all</button></span>` : ""}</div>
       <div id="aiWork"></div>
-      ${A.items.length ? `<ul class="ai-list">${A.items.map(i => `<li data-k="${i.key}"><span class="cb ${i.done ? "on" : ""}"></span>
+      ${A.items.length ? `<ul class="ai-list">${A.items.map(i => `<li data-k="${esc(i.key)}" class="${i.done ? "done" : ""}"><button class="cb ${i.done ? "on" : ""}" data-toggle="${esc(i.key)}" aria-label="${i.done ? "Mark open" : "Mark done"}"></button>
         <span class="tx">${esc(i.text)}${i.sent_to.map(p => `<span class="sentto">${esc((ints.find(x => x.id === p) || {}).name || p)}</span>`).join("")}
-        ${i.owner || i.due || i.source === "ai" ? `<small>${[i.owner, i.due, i.source === "ai" ? "found by AI" : ""].filter(Boolean).map(esc).join(" · ")}</small>` : ""}</span>
-        ${connected.length && !i.done ? `<span class="menuwrap"><button class="mini" data-send="${i.key}" aria-label="Send to an app">${I.send}</button></span>` : ""}</li>`).join("")}</ul>`
-        : `<p class="help" style="color:var(--ink-3);font-size:14px">${A.ai_available ? "None found yet." : "None in this recording."}</p>`}`;
+        ${i.owner || i.due || i.source === "ai" || i.source === "user" ? `<small>${[i.owner, i.due, i.source === "ai" ? "found by AI" : i.source === "user" ? "added by you" : ""].filter(Boolean).map(esc).join(" · ")}</small>` : ""}</span>
+        ${connected.length && !i.done ? `<span class="menuwrap"><button class="mini" data-send="${esc(i.key)}" aria-label="Send to an app">${I.send}</button></span>` : ""}
+        <button class="act-del" data-delact="${esc(i.key)}" title="Remove action item" aria-label="Remove">×</button></li>`).join("")}</ul>`
+        : `<p class="help" style="color:var(--ink-3);font-size:14px">${A.ai_available ? "None found yet." : "None in this recording."}</p>`}
+      <div class="add-task"><input id="newActTxt" placeholder="Add an action item…"><input id="newActOwn" placeholder="Owner (optional)"><input id="newActDue" placeholder="Due (optional)"><button class="btn ghost" id="newActGo" style="height:34px">Add</button></div>`;
+    // Private note auto-save
+    const rn = $("#recNote");
+    if (rn) {
+      let nt;
+      const saveNote = async () => {
+        if (rn.value === (d.note || "")) return;
+        $("#noteStat").textContent = "Saving…";
+        try { await api(`/api/recordings/${enc(d.id)}/note`, jsonOpts("PUT", { note: rn.value }));
+          d.note = rn.value; if (state.cur?.id === d.id) state.cur.note = rn.value;
+          $("#noteStat").textContent = "Saved"; loadList(); }
+        catch (err) { $("#noteStat").textContent = err.message; }
+      };
+      rn.oninput = () => { $("#noteStat").textContent = "Unsaved…"; clearTimeout(nt); nt = setTimeout(saveNote, 900); };
+      rn.onblur = saveNote;
+    }
+    // Interactive action item checkboxes, delete, and add
+    B.querySelectorAll("[data-toggle]").forEach(btn => btn.onclick = async () => {
+      const k = btn.dataset.toggle, it = A.items.find(x => x.key === k); if (!it) return;
+      const next = !it.done; it.done = next; draw();
+      try { await api(`/api/recordings/${enc(d.id)}/actions/${enc(k)}`, jsonOpts("PATCH", { done: next })); }
+      catch (err) { it.done = !next; draw(); toast(err.message); }
+    });
+    B.querySelectorAll("[data-delact]").forEach(btn => btn.onclick = async () => {
+      const k = btn.dataset.delact;
+      try { await api(`/api/recordings/${enc(d.id)}/actions/${enc(k)}`, { method: "DELETE" });
+        A.items = A.items.filter(x => x.key !== k); draw(); } catch (err) { toast(err.message); }
+    });
+    const ag = $("#newActGo"), at = $("#newActTxt");
+    if (ag && at) {
+      const addAct = async () => {
+        const text = at.value.trim(); if (!text) return;
+        ag.disabled = true;
+        try { const r = await api(`/api/recordings/${enc(d.id)}/actions`, jsonOpts("POST", { text, owner: $("#newActOwn").value.trim(), due: $("#newActDue").value.trim() }));
+          A.items.push(r.item); draw(); } catch (err) { toast(err.message); ag.disabled = false; }
+      };
+      ag.onclick = addAct; at.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); addAct(); } };
+    }
     B.querySelectorAll("[data-sum]").forEach(b => b.onclick = () => { cur = b.dataset.sum; (PF._sumPick = PF._sumPick || {})[d.id] = cur; draw(); });
     const nb = $("#newSum"); if (nb) nb.onclick = () => { $("#newSumBox").hidden = !$("#newSumBox").hidden; desc(); };
     const desc = () => { const t = T.find(x => x.id === $("#tplSel").value); $("#tplDesc").textContent = t ? t.instructions : ""; };
@@ -270,6 +350,219 @@ PF.speakerBar = async (B, d) => {
     try { const r = await PF.job(`/api/recordings/${enc(d.id)}/speakers/auto`); const n = Object.keys(r.named).length;
       toast(n ? `Named ${n} speaker${n > 1 ? "s" : ""}` : "Couldn't tell who's who; name them yourself"); await openRec(d.id, false); loadList(); }
     catch (err) { toast(err.message); ab.disabled = false; ab.innerHTML = I.spark + "Identify speakers"; } };
+};
+
+/* ---------------- Transcript: inline segment correction & speaker reassignment */
+PF.wireSegmentEdits = (B, d) => {
+  B.querySelectorAll("[data-edi]").forEach(btn => btn.onclick = e => {
+    e.stopPropagation();
+    const idx = +btn.dataset.edi, segEl = btn.closest(".seg"), s = d.segments[idx];
+    if (!segEl || !s || segEl.querySelector(".seg-editor")) return;
+    const ed = document.createElement("div"); ed.className = "seg-editor";
+    ed.innerHTML = `<input class="se-spk" list="peopleList" value="${esc(s.speaker)}" placeholder="Speaker name">
+      <textarea class="se-txt">${esc(s.text)}</textarea>
+      <div class="rowbtns" style="margin-top:2px"><button class="btn" data-a="save" style="height:32px">Save</button>
+        <button class="btn ghost" data-a="cancel" style="height:32px">Cancel</button>
+        ${s.edited ? `<button class="mini" data-a="revert">Revert original</button>` : ""}</div>`;
+    segEl.querySelector(".txt").appendChild(ed);
+    ed.querySelector(".se-txt").focus();
+    ed.onclick = ev => ev.stopPropagation();
+    ed.querySelector('[data-a="cancel"]').onclick = () => ed.remove();
+    ed.querySelector('[data-a="save"]').onclick = async () => {
+      try {
+        await api(`/api/recordings/${enc(d.id)}/segments/${idx}`, jsonOpts("PUT", {
+          speaker: ed.querySelector(".se-spk").value.trim(), text: ed.querySelector(".se-txt").value.trim()
+        }));
+        toast("Transcript updated"); await openRec(d.id, false, true); loadList();
+      } catch (err) { toast(err.message); }
+    };
+    const rv = ed.querySelector('[data-a="revert"]');
+    if (rv) rv.onclick = async () => {
+      try { await api(`/api/recordings/${enc(d.id)}/segments/${idx}`, { method: "DELETE" });
+        toast("Reverted segment"); await openRec(d.id, false, true); loadList(); } catch (err) { toast(err.message); }
+    };
+  });
+};
+
+/* ---------------- Tasks view (cross-library action items) */
+PF.tasksView = async () => {
+  const st = PF._taskFilter || { status: "open", owner: "", q: "" };
+  PF._taskFilter = st;
+  const ints = (await PF.integs()).filter(p => p.connected && p.kind === "tasks");
+  const load = async () => {
+    const p = new URLSearchParams({ status: st.status, owner: st.owner, q: st.q });
+    const data = await api("/api/actions?" + p);
+    $("#main").innerHTML = `<div class="view"><div class="vhead">${backBtn}<h2>Tasks</h2>
+        <div class="sub">Action items across every recording. Tick them off here or send them to a task app.</div></div>
+      <div class="vbody"><div class="vinner">
+        <div class="task-filters">
+          <button class="pill" data-st="open" aria-pressed="${st.status === "open"}">Open · ${data.open_count}</button>
+          <button class="pill" data-st="done" aria-pressed="${st.status === "done"}">Done · ${data.done_count}</button>
+          <button class="pill" data-st="all" aria-pressed="${st.status === "all"}">All</button>
+          ${data.owners.length ? `<select id="tOwn"><option value="">All owners</option>${data.owners.map(o => `<option value="${esc(o)}"${st.owner === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>` : ""}
+          <input id="tQ" type="search" value="${esc(st.q)}" placeholder="Filter tasks…">
+        </div>
+        ${data.items.length ? `<ul class="ai-list">${data.items.map(i => `<li data-rec="${esc(i.rec_id)}" data-k="${esc(i.key)}" class="${i.done ? "done" : ""}">
+          <button class="cb ${i.done ? "on" : ""}" data-tg="${esc(i.key)}" aria-label="${i.done ? "Mark open" : "Mark done"}"></button>
+          <span class="tx">${esc(i.text)}${i.sent_to.map(x => `<span class="sentto">${esc(x)}</span>`).join("")}
+            <small><button class="task-rec" data-open="${esc(i.rec_id)}">${esc(i.recording_title)}</button>${[i.owner, i.due, (i.recording_at || "").slice(0, 10)].filter(Boolean).map(esc).join(" · ")}</small></span>
+          ${ints.length && !i.done ? `<span class="menuwrap"><button class="mini" data-tsend="${esc(i.key)}" aria-label="Send">${I.send}</button></span>` : ""}
+          <button class="act-del" data-tdel="${esc(i.key)}" title="Remove">×</button></li>`).join("")}</ul>`
+          : `<div class="note">No matching tasks.</div>`}
+      </div></div></div>`;
+    wireBack($("#main"));
+    $("#main").querySelectorAll("[data-st]").forEach(b => b.onclick = () => { st.status = b.dataset.st; load(); });
+    const to = $("#tOwn"); if (to) to.onchange = () => { st.owner = to.value; load(); };
+    let qt2; const tq = $("#tQ"); if (tq) tq.oninput = () => { clearTimeout(qt2); qt2 = setTimeout(() => { st.q = tq.value; load(); }, 200); };
+    $("#main").querySelectorAll("[data-open]").forEach(b => b.onclick = () => goSource(b.dataset.open, "", {}));
+    $("#main").querySelectorAll("[data-tg]").forEach(b => b.onclick = async () => {
+      const li = b.closest("li"), rec = li.dataset.rec, k = li.dataset.k, done = !li.classList.contains("done");
+      try { await api(`/api/recordings/${enc(rec)}/actions/${enc(k)}`, jsonOpts("PATCH", { done })); load(); }
+      catch (err) { toast(err.message); }
+    });
+    $("#main").querySelectorAll("[data-tdel]").forEach(b => b.onclick = async () => {
+      const li = b.closest("li");
+      try { await api(`/api/recordings/${enc(li.dataset.rec)}/actions/${enc(li.dataset.k)}`, { method: "DELETE" }); load(); }
+      catch (err) { toast(err.message); }
+    });
+    $("#main").querySelectorAll("[data-tsend]").forEach(b => b.onclick = e => {
+      const li = b.closest("li"), rec = li.dataset.rec, k = li.dataset.k;
+      menu(e.currentTarget, ints.map(p => `<button data-v="${p.id}">${esc(p.name)}</button>`).join(""), async prov => {
+        try { await api(`/api/recordings/${enc(rec)}/send`, jsonOpts("POST", { provider: prov, keys: [k] }));
+          toast("Sent"); load(); } catch (err) { toast(err.message); }
+      });
+    });
+  };
+  await load();
+};
+
+/* ---------------- People Directory & Meeting Prep */
+PF.peopleView = async (pid) => {
+  if (pid) {
+    $("#main").innerHTML = `<div class="view"><div class="vhead">${backBtn}<h2>Loading…</h2></div><div class="vbody"><div class="vinner">${working("Loading dossier…")}</div></div></div>`;
+    let D;
+    try { D = await api(`/api/people/${enc(pid)}/dossier`); } catch (err) { toast(err.message); return PF.peopleView(); }
+    const p = D.person;
+    $("#main").innerHTML = `<div class="view"><div class="vhead">
+        <button class="back" id="pplBack" style="display:inline-flex">‹ People</button>
+        <h2>${esc(p.name)}</h2>
+        ${D.ai_available && D.recording_count ? `<button class="btn" id="prepGo">${I.spark} Meeting prep</button>` : ""}
+        ${p.note ? `<div class="sub">${esc(p.note)}</div>` : ""}</div>
+      <div class="vbody"><div class="vinner">
+        <div class="dossier-stats">
+          <div><b>${D.recording_count}</b><span>Recording${D.recording_count === 1 ? "" : "s"}</span></div>
+          <div><b>${esc(dur(D.total_talk_seconds))}</b><span>Total talk time</span></div>
+          <div><b>${D.open_tasks.length}</b><span>Open action item${D.open_tasks.length === 1 ? "" : "s"}</span></div>
+          <div><b>${p.prints || 0}</b><span>Voiceprint${p.prints === 1 ? "" : "s"}</span></div>
+        </div>
+        <div id="prepBox"></div>
+        ${D.open_tasks.length ? `<h4 class="lh">Open action items</h4><ul class="ai-list">${D.open_tasks.map(i => `<li data-rec="${esc(i.rec_id)}" data-k="${esc(i.key)}">
+          <button class="cb" data-ptg="${esc(i.key)}" aria-label="Mark done"></button>
+          <span class="tx">${esc(i.text)}<small><button class="task-rec" data-open="${esc(i.rec_id)}">${esc(i.recording_title)}</button>${[i.owner, i.due].filter(Boolean).map(esc).join(" · ")}</small></span></li>`).join("")}</ul>` : ""}
+        <h4 class="lh" style="margin-top:22px">Recordings</h4>
+        ${D.recordings.length ? `<ul class="users">${D.recordings.map(r => `<li><span class="nm"><b><button class="task-rec" style="font-size:15px;color:var(--ink);text-decoration:none" data-open="${esc(r.id)}">${esc(r.title)}</button></b>
+          <small>${esc((r.recording_at || "").slice(0, 10))} · ${esc(dur(r.duration))} · spoke ${esc(dur(r.talk_seconds))}</small></span></li>`).join("")}</ul>`
+          : `<div class="note">No recordings matched to ${esc(p.name)} yet.</div>`}
+      </div></div></div>`;
+    $("#pplBack").onclick = () => PF.show("people", true);
+    $("#main").querySelectorAll("[data-open]").forEach(b => b.onclick = () => goSource(b.dataset.open, "", {}));
+    $("#main").querySelectorAll("[data-ptg]").forEach(b => b.onclick = async () => {
+      const li = b.closest("li");
+      await api(`/api/recordings/${enc(li.dataset.rec)}/actions/${enc(li.dataset.k)}`, jsonOpts("PATCH", { done: true }));
+      PF.peopleView(pid);
+    });
+    const pg = $("#prepGo");
+    if (pg) pg.onclick = async () => {
+      pg.disabled = true; const box = $("#prepBox"); box.innerHTML = working(`Preparing briefing for ${p.name}…`);
+      try {
+        const res = await PF.job(`/api/people/${enc(pid)}/prep`, {}, msg => box.innerHTML = working(msg));
+        box.innerHTML = `<div class="prep-card"><h4 class="lh" style="margin:0 0 8px">Meeting prep · ${esc(p.name)}</h4>${PF.md(res.markdown, true)}
+          ${(res.sources || []).length ? `<div class="srcs">${res.sources.map(s => `<button class="src" data-open="${esc(s.rec_id)}"><b>${s.n}</b>${esc(s.title)} · ${esc(s.date)}</button>`).join("")}</div>` : ""}</div>`;
+        box.querySelectorAll("[data-open]").forEach(b => b.onclick = () => goSource(b.dataset.open, "", {}));
+        box.querySelectorAll(".cite").forEach(c => c.onclick = () => {
+          const s = (res.sources || []).find(x => x.n == c.dataset.n); if (s) goSource(s.rec_id, "", {});
+        });
+      } catch (err) { box.innerHTML = `<div class="err-line">${esc(err.message)}</div>`; }
+      pg.disabled = false;
+    };
+    return;
+  }
+  const P = await api("/api/people");
+  $("#main").innerHTML = `<div class="view"><div class="vhead">${backBtn}<h2>People</h2>
+      <button class="btn ghost" id="pplSet">Manage voices</button>
+      <div class="sub">Click anyone to see their recordings, talk time, open commitments, and AI Meeting Prep.</div></div>
+    <div class="vbody"><div class="vinner">
+      ${P.people.length ? `<div class="people-grid">${P.people.map(p => `<button class="pcard" data-pid="${p.id}">
+        <b>${esc(p.name)}</b>${p.note ? `<span>${esc(p.note)}</span>` : ""}
+        <small>${p.prints ? `${p.prints} voiceprint${p.prints === 1 ? "" : "s"}` : "No voiceprint"}${p.last_heard ? " · " + esc(ago(p.last_heard)) : ""}</small></button>`).join("")}</div>`
+        : `<div class="note">No people yet. Name speakers in any recording or add them in Settings → People &amp; voices.</div>`}
+    </div></div></div>`;
+  wireBack($("#main"));
+  $("#pplSet").onclick = () => openSettings("people");
+  $("#main").querySelectorAll("[data-pid]").forEach(b => b.onclick = () => PF.show("people", true, b.dataset.pid));
+};
+
+/* ---------------- In-Browser Quick Recorder (PWA) */
+PF.openRecorder = async () => {
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    toast("Browser recording requires HTTPS and a browser with MediaRecorder support."); return;
+  }
+  document.getElementById("recModal")?.remove();
+  const wrap = document.createElement("div"); wrap.id = "recModal"; wrap.className = "pmodal";
+  wrap.innerHTML = `<div class="pmodal-card" role="dialog" aria-modal="true" aria-label="Record audio">
+    <div class="pmodal-h"><h3>Record audio</h3><button class="x" aria-label="Close">×</button></div>
+    <div class="pmodal-b">
+      <div class="rec-timer"><span class="rec-pulse" id="recDot" style="display:none"></span><span id="recClock">00:00</span></div>
+      <p class="help" id="recHint" style="text-align:center">Tap Start to record directly from your microphone. When you finish, it uploads and transcribes automatically.</p>
+      <label class="field"><span>Title (optional)</span><input type="text" id="recTitleIn" placeholder="Leave blank to auto-title from transcript"></label>
+      <div class="rowbtns" style="justify-content:center;margin-top:16px">
+        <button class="btn" id="recStart">Start recording</button>
+        <button class="btn ghost" id="recPause" hidden>Pause</button>
+        <button class="btn" id="recStop" hidden>Stop &amp; transcribe</button>
+      </div>
+    </div></div>`;
+  document.body.appendChild(wrap);
+  let stream = null, mr = null, chunks = [], sec = 0, timer = null;
+  const cleanup = () => { clearInterval(timer); stream?.getTracks().forEach(t => t.stop()); wrap.remove(); };
+  wrap.querySelector(".x").onclick = cleanup;
+  wrap.onclick = e => { if (e.target === wrap && (!mr || mr.state === "inactive")) cleanup(); };
+  const tick = () => { sec++; $("#recClock").textContent = `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`; };
+  $("#recStart").onclick = async () => {
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (err) { toast("Microphone access denied"); return; }
+    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find(m => MediaRecorder.isTypeSupported(m)) || "";
+    mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    chunks = []; sec = 0;
+    mr.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+    mr.onstop = async () => {
+      const mtype = mr.mimeType || "audio/webm";
+      const ext = mtype.includes("mp4") ? ".m4a" : ".webm";
+      const blob = new Blob(chunks, { type: mtype });
+      const title = $("#recTitleIn").value.trim();
+      const fname = (title || `Voice memo ${new Date().toISOString().slice(0, 16).replace("T", " ")}`) + ext;
+      const fd = new FormData(); fd.append("file", blob, fname);
+      if (title) fd.append("title", title);
+      cleanup();
+      toast("Uploading recording…");
+      try {
+        const r = await fetch("/api/upload", { method: "POST", body: fd, headers: { "X-Pocket-Upload": "1" } });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.detail || "Upload failed");
+        toast(`Saved “${j.title}”. Transcribing now.`); await loadList(); PF.view = "library"; openRec(j.id, true);
+      } catch (err) { toast(err.message); }
+    };
+    mr.start(1000);
+    timer = setInterval(tick, 1000);
+    $("#recDot").style.display = "inline-block";
+    $("#recHint").textContent = "Recording…";
+    $("#recStart").hidden = true; $("#recPause").hidden = false; $("#recStop").hidden = false;
+  };
+  $("#recPause").onclick = () => {
+    if (!mr) return;
+    if (mr.state === "recording") { mr.pause(); clearInterval(timer); $("#recDot").style.display = "none"; $("#recPause").textContent = "Resume"; $("#recHint").textContent = "Paused"; }
+    else if (mr.state === "paused") { mr.resume(); timer = setInterval(tick, 1000); $("#recDot").style.display = "inline-block"; $("#recPause").textContent = "Pause"; $("#recHint").textContent = "Recording…"; }
+  };
+  $("#recStop").onclick = () => { clearInterval(timer); if (mr && mr.state !== "inactive") mr.stop(); };
 };
 
 /* ---------------- Chat (Ask Pocket) */
@@ -813,10 +1106,11 @@ const SET_GROUPS = [
   { id: "summaries", label: "Summaries", icon: '<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/>' },
   { id: "email", label: "Email & highlights", icon: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>' },
   { id: "apps", label: "Task & notes apps", icon: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>' },
+  { id: "automations", label: "Webhooks, Vault & Calendar", icon: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>' },
   { id: "phone", label: "Share from your phone", icon: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>' },
   { id: "people", label: "People & voices", icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/><path d="M17 7.5c1.2 1 1.2 3 0 4M19.5 5.5c2.4 2.2 2.4 5.8 0 8"/>' },
   { id: "links", label: "Shared links", icon: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>' },
-  { id: "claude", label: "Claude connector", icon: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>' },
+  { id: "claude", label: "AI connectors (Claude & ChatGPT)", icon: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>' },
   { head: "Admin", admin: true },
   { id: "users", label: "Users", admin: true, icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 4.5a3.5 3.5 0 0 1 0 7M18 15c2 .6 3.3 2.2 3.8 5"/>' },
   { id: "ai", label: "AI", admin: true, icon: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>' },
@@ -850,6 +1144,7 @@ PF.showSetGroup = (g) => {
   if (g === "about") PF.renderAbout(false);
   if (g === "links") PF.renderLinks();
   if (g === "people") PF.renderPeople();
+  if (g === "automations") PF.renderAutomations();
 };
 PF.wireSettingsFrame = () => {
   document.querySelectorAll("#setWrap .setlink").forEach(b => b.onclick = () => PF.showSetGroup(b.dataset.g));
@@ -924,8 +1219,18 @@ PF.renderSettings = async (me) => {
   <section class="sec" data-g="apps"><h4>Task &amp; notes apps</h4>
     <p class="help">Send action items to your task app, or a summary page to your notes app. Turn on “Send automatically” to do it for every new recording.</p>
     <div id="integList">${P.map(p => integCard(p)).join("")}</div></section>
-  <section class="sec" data-g="claude" id="claudeSec"><h4>Claude connector</h4>
-    <p class="help">Let Claude search your recordings: ask “what did we decide about the budget last week?” in any Claude chat. Claude gets <b>read-only</b> access to <b>your</b> library only, and you approve it once.</p>
+  <section class="sec" data-g="automations"><h4>Obsidian / Markdown Vault</h4>
+    <p class="help">Automatically export each recording as a YAML-frontmatter Markdown note (summary, action items, notes, transcript) to a mounted vault folder.${S.vault_available ? "" : " An admin needs to set <code>OBSIDIAN_DIR</code> in .env or Settings → Server first."}</p>
+    ${S.vault_available ? `${sw("sVault", S.vault_sync, "Export new recordings and summaries to the vault automatically")}
+    <div class="rowbtns"><button class="btn ghost" id="vaultAll">Export entire library to vault now</button></div><div id="vaultWork"></div>` : ""}</section>
+  <section class="sec" data-g="automations"><h4>Outgoing webhooks</h4>
+    <p class="help">POST recording summaries and Daily Highlights to n8n, Home Assistant, Slack/Discord bridges, or ntfy.</p>
+    <div id="whBody">${working("Loading…")}</div></section>
+  <section class="sec" data-g="automations"><h4>Calendar matching (.ics)</h4>
+    <p class="help">Add a read-only iCalendar (.ics) URL (Google Calendar secret iCal address, iCloud, Fastmail, Nextcloud). Matching events help auto-title generic recordings and give speaker hints from attendees.</p>
+    <div id="calBody">${working("Loading…")}</div></section>
+  <section class="sec" data-g="claude" id="claudeSec"><h4>AI connectors (Claude &amp; ChatGPT)</h4>
+    <p class="help">Connect <b>Claude</b> or <b>ChatGPT</b> to search your recordings, notes, people and open action items. Connections get <b>read-only</b> access to <b>your</b> library only via OAuth 2.1, and you approve once.</p>
     <div id="claudeBody">${working("Loading…")}</div></section>
   <section class="sec" data-g="people"><h4>People &amp; voices</h4>
     <p class="help">When you name a speaker, Pocket Library remembers the person and learns their voice. New recordings are checked against the voices you know, and the AI is given this list as hints, so people get named even when nobody says their name. Voiceprints are made and kept on this server only.</p>
@@ -958,11 +1263,57 @@ PF.renderSettings = async (me) => {
     if (b.dataset.a === "edit") { val("tId").value = id; val("tName").value = t.name; val("tCat").value = t.category; val("tInstr").value = t.instructions; val("tName").focus(); }
     else { if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; } await api(`/api/templates/${id}`, { method: "DELETE" }); PF.renderSettings(me); } };
   wireIntegs();
+  const sv = $("#sVault"); if (sv) sv.onchange = () => saveS({ vault_sync: sv.checked }, sv.checked ? "Vault sync enabled" : "Vault sync disabled");
+  const va = $("#vaultAll"); if (va) va.onclick = async () => { va.disabled = true; const w = $("#vaultWork"); w.innerHTML = working("Exporting…");
+    try { const r = await PF.job("/api/vault/sync", {}, msg => w.innerHTML = working(msg)); w.innerHTML = ""; toast(`Wrote ${r.written} Markdown note${r.written === 1 ? "" : "s"}`); }
+    catch (err) { w.innerHTML = `<div class="err-line">${esc(err.message)}</div>`; } va.disabled = false; };
   PF.renderConnector();
   PF.renderShare();
   if (PF.setGroup === "links") PF.renderLinks();
   if (PF.setGroup === "people") PF.renderPeople();
+  if (PF.setGroup === "automations") PF.renderAutomations();
   if (me.is_admin) PF.renderAdmin();
+};
+
+PF.renderAutomations = async () => {
+  const whBox = $("#whBody"), calBox = $("#calBody");
+  if (whBox) {
+    const W = await api("/api/webhooks");
+    whBox.innerHTML = `${W.webhooks.length ? `<ul class="users">${W.webhooks.map(w => `<li><span class="nm"><b>${esc(w.name)}</b>
+        <small>${esc(w.url)} · ${esc(w.events.join(", "))}${w.last_status ? ` · last: ${esc(w.last_status)}` : ""}</small></span>
+        <span class="acts"><button class="btn ghost" data-whtest="${w.id}">Test</button><button class="btn danger" data-whdel="${w.id}">Remove</button></span></li>`).join("")}</ul>` : `<p class="help">No webhooks yet.</p>`}
+      <div class="grid2" style="margin-top:12px"><label class="field"><span>Name</span><input id="whName" placeholder="e.g. n8n"></label>
+        <label class="field"><span>Signing secret (optional)</span><input id="whSec" type="password" placeholder="HMAC-SHA256 secret"></label></div>
+      <label class="field"><span>Webhook URL</span><input id="whUrl" placeholder="https://n8n.example.com/webhook/…"></label>
+      <div class="rowbtns"><button class="btn ghost" id="whAdd">Add webhook</button></div>`;
+    $("#whAdd").onclick = async () => {
+      try { await api("/api/webhooks", jsonOpts("POST", { name: $("#whName").value, url: $("#whUrl").value, secret: $("#whSec").value }));
+        toast("Webhook added"); PF.renderAutomations(); } catch (err) { toast(err.message); }
+    };
+    whBox.querySelectorAll("[data-whtest]").forEach(b => b.onclick = async () => {
+      b.disabled = true; try { const r = await api(`/api/webhooks/${b.dataset.whtest}/test`, jsonOpts("POST", {})); toast("Delivered: " + r.status); PF.renderAutomations(); }
+      catch (err) { toast(err.message); b.disabled = false; }
+    });
+    whBox.querySelectorAll("[data-whdel]").forEach(b => b.onclick = async () => {
+      await api(`/api/webhooks/${b.dataset.whdel}`, { method: "DELETE" }); toast("Webhook removed"); PF.renderAutomations();
+    });
+  }
+  if (calBox) {
+    const C = await api("/api/calendars");
+    calBox.innerHTML = `${C.calendars.length ? `<ul class="users">${C.calendars.map(c => `<li><span class="nm"><b>${esc(c.name)}</b>
+        <small>${esc(c.url_hint)}${c.last_error ? ` · error: ${esc(c.last_error)}` : c.last_synced ? ` · synced ${esc(ago(c.last_synced))}` : ""}</small></span>
+        <span class="acts"><button class="btn danger" data-caldel="${c.id}">Remove</button></span></li>`).join("")}</ul>` : `<p class="help">No calendar feeds connected.</p>`}
+      <div class="grid2" style="margin-top:12px"><label class="field"><span>Name</span><input id="calName" placeholder="Work Calendar"></label>
+        <label class="field"><span>.ics URL</span><input id="calUrl" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label></div>
+      <div class="rowbtns"><button class="btn ghost" id="calAdd">Add calendar</button></div>`;
+    $("#calAdd").onclick = async () => {
+      try { const r = await api("/api/calendars", jsonOpts("POST", { name: $("#calName").value, url: $("#calUrl").value }));
+        toast(`Calendar added (${r.events_found} events)`); PF.renderAutomations(); } catch (err) { toast(err.message); }
+    };
+    calBox.querySelectorAll("[data-caldel]").forEach(b => b.onclick = async () => {
+      await api(`/api/calendars/${b.dataset.caldel}`, { method: "DELETE" }); toast("Calendar removed"); PF.renderAutomations();
+    });
+  }
 };
 PF.renderConnector = async (fresh) => {
   const box = $("#claudeBody"); if (!box) return;
@@ -977,6 +1328,11 @@ PF.renderConnector = async (fresh) => {
       <li>Name it <b>Pocket Library</b>, paste the connector URL above, and tap <b>Add</b>.</li>
       <li>Tap <b>Connect</b>. A Pocket Library page opens: sign in if asked, then tap <b>Allow</b>.</li>
       <li>Turn the connector on in a chat and ask about your recordings.</li></ol>
+    <h5 class="sub">ChatGPT (MCP Connector)</h5>
+    <ol class="steps">
+      <li>In ChatGPT, open <b>Settings → Connectors</b> (or Apps &amp; Connectors) and choose <b>Create / Add MCP Connector</b>.</li>
+      <li>Name it <b>Pocket Library</b>, paste the connector URL above, and leave auth on <b>OAuth</b>.</li>
+      <li>Approve read-only access on the Pocket Library page, then enable the connector in any chat.</li></ol>
     <p class="help small">Claude only gets read access, and renews its own sign-in. Behind Pangolin or another sign-in proxy? Let <code>/mcp</code>, <code>/oauth/*</code> and <code>/.well-known/*</code> through without the proxy's sign-in.</p>
     ${(() => { const apps = T.tokens.filter(t => t.scope !== "upload" && /\(connected /.test(t.name)), keys = T.tokens.filter(t => t.scope !== "upload" && !/\(connected /.test(t.name));
       const row = (t, label) => `<li data-tid="${t.id}"><span class="av">${I.spark}</span><span class="nm"><b>${esc(t.name)}${label ? "" : ` <span class="badge">…${esc(t.hint)}</span>`}</b>
@@ -1039,19 +1395,59 @@ function fillChoices(card, options, cfg) {
 PF.renderAdmin = async () => {
   const box = $("#pfAdmin"); if (!box) return;
   const [A, E, G] = await Promise.all([api("/api/admin/ai"), api("/api/admin/email"), api("/api/admin/google")]);
+  const provs = Object.entries(A.providers || { gemini: "Gemini", openai: "OpenAI", anthropic: "Anthropic Claude", openai_compat: "OpenAI-compatible", ollama: "Ollama" });
+  const provOpts = (cur, withDef) => (withDef ? `<option value="">Default</option>` : "") + provs.map(([k, lbl]) => `<option value="${k}"${cur === k ? " selected" : ""}>${esc(lbl)}</option>`).join("");
   box.innerHTML = `
-  <section class="sec" data-g="ai"><h4>AI</h4>
-    <p class="help">Gemini uses <code>GEMINI_API_KEY</code> from the server's .env (${A.gemini_available ? "set" : "<b>not set</b>"}). Ollama runs on your own hardware: free and private, but slower and weaker on long recordings.</p>
-    <div class="grid2"><label class="field"><span>Default</span><select id="aProv"><option value="gemini"${A.provider === "gemini" ? " selected" : ""}>Gemini</option><option value="ollama"${A.provider === "ollama" ? " selected" : ""}>Ollama</option></select></label>
-    <label class="field"><span>Gemini model</span><input type="text" id="aGm" value="${esc(A.gemini_model)}"></label>
-    <label class="field"><span>Ollama URL</span><input type="text" id="aOu" value="${esc(A.ollama_url)}" placeholder="http://ollama:11434"></label>
-    <label class="field"><span>Ollama model</span><input type="text" id="aOm" value="${esc(A.ollama_model)}" placeholder="llama3.1:8b"></label></div>
-    <label class="field"><span>If Gemini is overloaded, try these models next (comma-separated)</span><input type="text" id="aFb" value="${esc(A.gemini_fallback_models || "")}" placeholder="gemini-3.5-flash-lite"></label>
-    ${sw("aFbO", A.fallback_to_ollama, "If Gemini is still busy after retries, use Ollama instead" + (A.ollama_available ? "" : " (needs an Ollama URL)"))}
+  <section class="sec" data-g="ai"><h4>AI providers</h4>
+    <p class="help">Configure one or more providers (Gemini, OpenAI, Anthropic Claude, OpenAI-compatible APIs like OpenRouter/Groq/LM Studio, or local Ollama) and pick a default or per-feature provider. Keys saved here override <code>.env</code>.</p>
+    <div class="grid2">
+      <label class="field"><span>Default provider</span><select id="aProv">${provOpts(A.provider, false)}</select></label>
+      <label class="field"><span>Semantic search embeddings</span><select id="aEmbProv"><option value="">Auto</option>${["gemini", "openai", "openai_compat", "ollama"].map(p => `<option value="${p}"${A.embedding_provider === p ? " selected" : ""}>${esc((A.providers || {})[p] || p)}</option>`).join("")}</select></label>
+    </div>
+    <div class="provider-card"><h5>Gemini <button class="mini" data-test="gemini">Test</button></h5>
+      <div class="grid2">
+        <label class="field"><span>API key</span><input type="password" id="aGk" placeholder="${A.gemini_key_set ? esc(A.gemini_key_hint) + " — type to replace" : "AIza…"}" autocomplete="new-password"></label>
+        <label class="field"><span>Model</span><input type="text" id="aGm" value="${esc(A.gemini_model)}"></label>
+      </div>
+      <label class="field"><span>Fallback models (comma-separated)</span><input type="text" id="aFb" value="${esc(A.gemini_fallback_models || "")}" placeholder="gemini-3.5-flash-lite"></label>
+      ${sw("aFbO", A.fallback_to_ollama, "If Gemini stays busy after retries, fall back to Ollama")}
+    </div>
+    <div class="provider-card"><h5>OpenAI <button class="mini" data-test="openai">Test</button></h5>
+      <div class="grid2">
+        <label class="field"><span>API key</span><input type="password" id="aOk" placeholder="${A.openai_key_set ? esc(A.openai_key_hint) + " — type to replace" : "sk-…"}" autocomplete="new-password"></label>
+        <label class="field"><span>Chat model</span><input type="text" id="aOm2" value="${esc(A.openai_model || "gpt-4o-mini")}"></label>
+      </div>
+      <label class="field"><span>Audio transcription model</span><input type="text" id="aOtr" value="${esc(A.openai_transcribe_model || "whisper-1")}" placeholder="whisper-1 or gpt-4o-mini-transcribe"></label>
+    </div>
+    <div class="provider-card"><h5>Anthropic Claude <button class="mini" data-test="anthropic">Test</button></h5>
+      <div class="grid2">
+        <label class="field"><span>API key</span><input type="password" id="aAk" placeholder="${A.anthropic_key_set ? esc(A.anthropic_key_hint) + " — type to replace" : "sk-ant-…"}" autocomplete="new-password"></label>
+        <label class="field"><span>Model</span><input type="text" id="aAm" value="${esc(A.anthropic_model || "claude-sonnet-4-5")}"></label>
+      </div>
+    </div>
+    <div class="provider-card"><h5>OpenAI-compatible (OpenRouter, Groq, LM Studio, vLLM) <button class="mini" data-test="openai_compat">Test</button></h5>
+      <div class="grid2">
+        <label class="field"><span>Base URL</span><input type="text" id="aCu" value="${esc(A.openai_compat_url || "")}" placeholder="https://openrouter.ai/api/v1"></label>
+        <label class="field"><span>Model</span><input type="text" id="aCm" value="${esc(A.openai_compat_model || "")}" placeholder="meta-llama/llama-3.3-70b-instruct"></label>
+      </div>
+      <label class="field"><span>API key (if required)</span><input type="password" id="aCk" placeholder="${A.openai_compat_key_set ? esc(A.openai_compat_key_hint) + " — type to replace" : ""}" autocomplete="new-password"></label>
+    </div>
+    <div class="provider-card"><h5>Ollama (local) <button class="mini" data-test="ollama">Test</button></h5>
+      <div class="grid2">
+        <label class="field"><span>URL</span><input type="text" id="aOu" value="${esc(A.ollama_url)}" placeholder="http://ollama:11434"></label>
+        <label class="field"><span>Model</span><input type="text" id="aOm" value="${esc(A.ollama_model)}" placeholder="llama3.1:8b"></label>
+      </div>
+    </div>
+    <div class="provider-card"><h5>Hybrid semantic search (FTS5 + embeddings)</h5>
+      ${sw("aSem", A.semantic_search, "Enable semantic embeddings alongside FTS5 keyword search")}
+      <label class="field"><span>Embedding model (optional override)</span><input type="text" id="aEmbM" value="${esc(A.embedding_model || "")}" placeholder="text-embedding-004 / text-embedding-3-small / nomic-embed-text"></label>
+      <div class="rowbtns"><button class="mini" id="aReindex">Rebuild search index &amp; embeddings</button></div>
+      <div id="aReidxWork"></div>
+    </div>
     <p class="help" style="margin-top:12px">Per feature (optional):</p>
-    ${Object.entries(A.feature_names).map(([k, n]) => `<div class="feat"><span>${esc(n)}</span><select data-feat="${k}"><option value="">Default</option><option value="gemini"${A.features?.[k] === "gemini" ? " selected" : ""}>Gemini</option><option value="ollama"${A.features?.[k] === "ollama" ? " selected" : ""}>Ollama</option></select></div>`).join("")}
-    <div class="err-line" id="aErr"></div><div class="rowbtns"><button class="btn ghost" id="aSave">Save</button><button class="mini" data-test="gemini">Test Gemini</button><button class="mini" data-test="ollama">Test Ollama</button></div></section>
-  <section class="sec" data-g="server"><h4>Email server &amp; public address</h4>
+    ${Object.entries(A.feature_names).map(([k, n]) => `<div class="feat"><span>${esc(n)}</span><select data-feat="${k}">${provOpts(A.features?.[k], true)}</select></div>`).join("")}
+    <div class="err-line" id="aErr"></div><div class="rowbtns"><button class="btn" id="aSave">Save AI settings</button></div></section>
+  <section class="sec" data-g="server"><h4>Email server, public address &amp; vault</h4>
     <p class="help">Used for emailed summaries and Daily Highlights. For Gmail use smtp.gmail.com, port 587, STARTTLS and an app password.</p>
     <div class="grid2"><label class="field"><span>SMTP host</span><input type="text" id="eHost" value="${esc(E.host)}" placeholder="smtp.gmail.com"></label>
     <label class="field"><span>Port</span><input type="text" id="ePort" value="${esc(E.port)}" placeholder="587"></label>
@@ -1060,6 +1456,7 @@ PF.renderAdmin = async () => {
     <label class="field"><span>Username</span><input type="text" id="eUser" value="${esc(E.username)}" autocomplete="off"></label>
     <label class="field"><span>Password</span><input type="password" id="ePass" placeholder="${E.password_set ? "Saved — type to replace" : ""}" autocomplete="new-password"></label></div>
     <label class="field"><span>Public URL of this Pocket Library (for links in emails and tasks)</span><input type="text" id="ePub" value="${esc(E.public_url)}" placeholder="https://pocket.example.com"></label>
+    <label class="field"><span>Obsidian / Markdown Vault folder inside container (optional)</span><input type="text" id="eVault" value="${esc(E.vault_dir || "")}" placeholder="/vault"></label>
     <div class="err-line" id="eErr"></div><div class="rowbtns"><button class="btn ghost" id="eSave">Save</button></div></section>
   <section class="sec" data-g="google"><h4>Google</h4>
     <p class="help"><b>Google Tasks:</b> create an OAuth client (Web application) in Google Cloud Console, enable the Tasks API, and add this redirect URI:</p>
@@ -1071,10 +1468,22 @@ PF.renderAdmin = async () => {
     <div class="err-line" id="gErr"></div><div class="rowbtns"><button class="btn ghost" id="gSave">Save</button>${G.keep_service_account ? `<button class="btn danger" id="gRm">Remove Keep account</button>` : ""}</div></section>`;
   const v = id => $("#" + id);
   v("aSave").onclick = async () => { const features = {}; box.querySelectorAll("[data-feat]").forEach(s => { if (s.value) features[s.dataset.feat] = s.value; });
-    try { await api("/api/admin/ai", jsonOpts("PUT", { provider: v("aProv").value, gemini_model: v("aGm").value, ollama_url: v("aOu").value, ollama_model: v("aOm").value, gemini_fallback_models: v("aFb").value, fallback_to_ollama: v("aFbO").checked, features })); toast("AI settings saved"); await PF.settings(true); } catch (err) { v("aErr").textContent = err.message; } };
+    try { await api("/api/admin/ai", jsonOpts("PUT", {
+      provider: v("aProv").value, gemini_api_key: v("aGk").value, gemini_model: v("aGm").value,
+      gemini_fallback_models: v("aFb").value, fallback_to_ollama: v("aFbO").checked,
+      openai_api_key: v("aOk").value, openai_model: v("aOm2").value, openai_transcribe_model: v("aOtr").value,
+      anthropic_api_key: v("aAk").value, anthropic_model: v("aAm").value,
+      openai_compat_url: v("aCu").value, openai_compat_model: v("aCm").value, openai_compat_api_key: v("aCk").value,
+      ollama_url: v("aOu").value, ollama_model: v("aOm").value,
+      semantic_search: v("aSem").checked, embedding_provider: v("aEmbProv").value, embedding_model: v("aEmbM").value,
+      features,
+    })); toast("AI settings saved"); await PF.settings(true); PF.renderAdmin(); } catch (err) { v("aErr").textContent = err.message; } };
   box.querySelectorAll("[data-test]").forEach(b => b.onclick = async () => { v("aErr").textContent = "Testing…";
-    try { const r = await api("/api/admin/ai/test", jsonOpts("POST", { provider: b.dataset.test })); v("aErr").textContent = ""; toast(`${b.dataset.test === "gemini" ? "Gemini" : "Ollama"} replied: ${r.reply}`); } catch (err) { v("aErr").textContent = err.message; } });
-  v("eSave").onclick = async () => { try { await api("/api/admin/email", jsonOpts("PUT", { host: v("eHost").value, port: v("ePort").value, security: v("eSec").value, from_addr: v("eFrom").value, username: v("eUser").value, password: v("ePass").value, public_url: v("ePub").value })); toast("Email server saved"); PF.renderSettings(ME); } catch (err) { v("eErr").textContent = err.message; } };
+    try { const r = await api("/api/admin/ai/test", jsonOpts("POST", { provider: b.dataset.test })); v("aErr").textContent = ""; toast(`${b.dataset.test} replied: ${r.reply}`); } catch (err) { v("aErr").textContent = err.message; } });
+  const ri = v("aReindex"); if (ri) ri.onclick = async () => { ri.disabled = true; const w = v("aReidxWork"); w.innerHTML = working("Rebuilding index…");
+    try { const r = await PF.job("/api/search/reindex", {}, msg => w.innerHTML = working(msg)); w.innerHTML = ""; toast(`Indexed ${r.indexed} recordings (${r.embedded_chunks} embedded chunks)`); }
+    catch (err) { w.innerHTML = `<div class="err-line">${esc(err.message)}</div>`; } ri.disabled = false; };
+  v("eSave").onclick = async () => { try { await api("/api/admin/email", jsonOpts("PUT", { host: v("eHost").value, port: v("ePort").value, security: v("eSec").value, from_addr: v("eFrom").value, username: v("eUser").value, password: v("ePass").value, public_url: v("ePub").value, vault_dir: v("eVault").value })); toast("Server settings saved"); PF.renderSettings(ME); } catch (err) { v("eErr").textContent = err.message; } };
   v("gSave").onclick = async () => { try { await api("/api/admin/google", jsonOpts("PUT", { client_id: v("gId").value, client_secret: v("gSec").value, keep_service_account: v("gSa").value })); toast("Google settings saved"); PF.renderSettings(ME); } catch (err) { v("gErr").textContent = err.message; } };
   if (v("gRm")) v("gRm").onclick = async () => { await api("/api/admin/google", jsonOpts("PUT", { remove_keep: true })); PF.renderSettings(ME); };
 };

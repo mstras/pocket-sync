@@ -292,10 +292,39 @@ async def api_person_add(request: Request):
     return {"ok": True, "id": pid}
 
 
+def _propagate_person_rename(uid: int, old_name: str, new_name: str) -> int:
+    """Update speakers.json and INDEX across recordings where old_name appears."""
+    from .main import index_folder
+    from .render import speaker_map, write_text
+    changed = 0
+    old_l = old_name.strip().lower()
+    for (u_, rid), e in list(INDEX.items()):
+        if u_ != uid:
+            continue
+        folder = Path(e["_folder"])
+        sm = speaker_map(folder)
+        if not sm:
+            continue
+        hit = False
+        for k, v in list(sm.items()):
+            if str(v or "").strip().lower() == old_l:
+                sm[k] = new_name
+                hit = True
+        if hit:
+            write_text(folder / "speakers.json", json.dumps(sm, indent=2, ensure_ascii=False))
+            index_folder(uid, folder)
+            changed += 1
+    return changed
+
+
 @router.put("/api/people/{pid}")
 async def api_person_edit(request: Request, pid: int):
     u = require_user(request)
     body = await json_body(request)
+    propagate = bool(body.get("propagate", True))
+    old_name = None
+    new_name = None
+    merged_into = None
     with db() as c:
         p = c.execute("SELECT * FROM people WHERE id=? AND user_id=?", (pid, u["id"])).fetchone()
         if not p:
@@ -304,14 +333,126 @@ async def api_person_edit(request: Request, pid: int):
             c.execute("UPDATE people SET note=? WHERE id=?", (str(body["note"] or "").strip()[:200], pid))
         name = (body.get("name") or "").strip()[:60]
         if name and name != p["name"]:
-            other = c.execute("SELECT id FROM people WHERE user_id=? AND name=? COLLATE NOCASE AND id<>?",
+            old_name = p["name"]
+            other = c.execute("SELECT id, name FROM people WHERE user_id=? AND name=? COLLATE NOCASE AND id<>?",
                               (u["id"], name, pid)).fetchone()
             if other:  # renaming onto an existing person merges the two
                 c.execute("UPDATE voiceprints SET person_id=? WHERE person_id=?", (other["id"], pid))
                 c.execute("DELETE FROM people WHERE id=?", (pid,))
-                return {"ok": True, "merged_into": other["id"]}
-            c.execute("UPDATE people SET name=? WHERE id=?", (name, pid))
-    return {"ok": True}
+                merged_into = other["id"]
+                new_name = other["name"]
+            else:
+                c.execute("UPDATE people SET name=? WHERE id=?", (name, pid))
+                new_name = name
+    updated_recs = _propagate_person_rename(u["id"], old_name, new_name) if (propagate and old_name and new_name) else 0
+    out = {"ok": True, "updated_recordings": updated_recs}
+    if merged_into is not None:
+        out["merged_into"] = merged_into
+    return out
+
+
+@router.get("/api/people/{pid}/dossier")
+async def api_person_dossier(request: Request, pid: int):
+    """Profile view for one person: their recordings, total speaking time, and open action items."""
+    u = require_user(request)
+    with db() as c:
+        p = c.execute("""SELECT p.*, COUNT(v.id) AS prints, COALESCE(SUM(v.seconds),0) AS voice_seconds
+                         FROM people p LEFT JOIN voiceprints v ON v.person_id=p.id
+                         WHERE p.id=? AND p.user_id=? GROUP BY p.id""", (pid, u["id"])).fetchone()
+    if not p:
+        raise HTTPException(404, "person not found")
+    person = dict(p)
+    pname_l = person["name"].strip().lower()
+    from .features import action_items, load
+    recs = []
+    open_tasks = []
+    total_talk_s = 0.0
+    for (uid, rid), e in list(INDEX.items()):
+        if uid != u["id"]:
+            continue
+        if not any(s.strip().lower() == pname_l for s in (e.get("speakers") or [])):
+            continue
+        folder = Path(e["_folder"])
+        try:
+            _, _, rec, segs = load(u, rid)
+        except Exception:
+            continue
+        talk_s = sum(max(0.0, s["end"] - s["start"]) for s in segs if s["speaker"].strip().lower() == pname_l)
+        total_talk_s += talk_s
+        recs.append({
+            "id": rid, "title": e["title"], "recording_at": e.get("recording_at"),
+            "duration": e.get("duration") or 0, "talk_seconds": round(talk_s),
+            "preview": e.get("preview") or "",
+        })
+        for it in action_items(folder, rec, uid=u["id"], rec_id=rid):
+            if it.get("done"):
+                continue
+            if pname_l in (it.get("owner") or "").lower() or pname_l in (it.get("text") or "").lower():
+                open_tasks.append({**it, "rec_id": rid, "recording_title": e["title"],
+                                   "recording_at": e.get("recording_at")})
+    recs.sort(key=lambda r: r.get("recording_at") or "", reverse=True)
+    open_tasks.sort(key=lambda t: t.get("recording_at") or "", reverse=True)
+    from . import ai
+    return {
+        "person": person,
+        "recordings": recs,
+        "recording_count": len(recs),
+        "total_talk_seconds": round(total_talk_s),
+        "open_tasks": open_tasks,
+        "ai_available": ai.available("ask"),
+    }
+
+
+@router.post("/api/people/{pid}/prep")
+async def api_person_prep(request: Request, pid: int):
+    """Generate an AI Meeting Prep briefing for a person from their recent recordings & open tasks."""
+    u = require_user(request)
+    with db() as c:
+        p = c.execute("SELECT * FROM people WHERE id=? AND user_id=?", (pid, u["id"])).fetchone()
+    if not p:
+        raise HTTPException(404, "person not found")
+    person = dict(p)
+    from . import ai
+    if not ai.available("ask"):
+        raise HTTPException(400, "No AI is configured. An admin can set one up in Settings → AI.")
+    from .delivery import best_summary
+    from .features import action_items, load, start_job, user_settings
+
+    async def run(job):
+        pname = person["name"]
+        pname_l = pname.strip().lower()
+        job["progress"] = f"Gathering recordings with {pname}…"
+        mine = [e for (uid, _), e in list(INDEX.items())
+                if uid == u["id"] and any(s.strip().lower() == pname_l for s in (e.get("speakers") or []))]
+        mine.sort(key=lambda e: e.get("recording_at") or "", reverse=True)
+        if not mine:
+            return {"person": pname, "markdown": f"No recordings found with {pname} yet.", "sources": []}
+        s = user_settings(u["id"])
+        recent = mine[:10]
+        blocks, sources = [], []
+        budget = max(3000, ai.context_chars("ask") // max(1, len(recent)))
+        for idx, e in enumerate(recent, 1):
+            _, folder, rec, segs = load(u, e["id"])
+            got = best_summary(folder, [s["auto_template"]])
+            body = got[1] if got else " ".join(f"{x['speaker']}: {x['text']}" for x in segs)
+            items = [i for i in action_items(folder, rec, uid=u["id"], rec_id=e["id"]) if not i.get("done")]
+            date = (e.get("recording_at") or "")[:10]
+            blocks.append(f"[{idx}] {e['title']} ({date})\n{body[:budget]}"
+                          + ("\nOpen action items: " + "; ".join(i["text"] for i in items) if items else ""))
+            sources.append({"n": idx, "rec_id": e["id"], "title": e["title"], "date": date, "start": None})
+        job["progress"] = f"Writing meeting prep for {pname}…"
+        note_line = f"User's note about {pname}: {person['note']}\n" if person.get("note") else ""
+        md = await ai.generate("ask", (
+            f"Write a concise, actionable **Meeting Prep** briefing for an upcoming conversation with **{pname}** "
+            f"based only on the recent recordings below.\n{note_line}"
+            "Sections: ## Quick context (2-3 sentences), ## Open commitments & follow-ups, "
+            "## Key topics & decisions from recent talks, ## Suggested questions to bring up.\n"
+            "Cite recordings inline as [1], [2]. Only include facts from the sources.\n\n"
+            + "\n\n".join(blocks)
+        ), "You prepare crisp meeting briefings from past recordings.")
+        return {"person": pname, "markdown": md.strip(), "sources": sources}
+
+    return start_job(u["id"], "prep", run)
 
 
 @router.delete("/api/people/{pid}")

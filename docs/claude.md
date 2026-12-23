@@ -21,12 +21,12 @@ Claude cites the recordings it used by title and date, with timestamps and links
   | `/oauth/*` | Claude's sign-in |
   | `/.well-known/*` | How Claude finds the sign-in |
 
-## Claude app (iPhone, Android, desktop) and claude.ai
+## Claude app (iPhone, Android, desktop), claude.ai, and ChatGPT
 
-1. In Pocket Library, open **Settings → Claude connector** and copy the **Connector URL** (for example `https://pocket.example.com/mcp`).
-2. In Claude, open **Settings → Connectors → Add custom connector**. Name it **Pocket Library**, paste the URL, and tap **Add**.
-3. Tap **Connect**. A Pocket Library page opens: sign in if asked, then tap **Allow**.
-4. Turn the connector on in a chat (the tools menu) and ask about your recordings.
+1. In Pocket Library, open **Settings → AI connectors (Claude & ChatGPT)** and copy the **Connector URL** (for example `https://pocket.example.com/mcp`).
+2. **In Claude:** open **Settings → Connectors → Add custom connector**, name it **Pocket Library**, paste the URL, tap **Add**, then **Connect** and **Allow**.
+3. **In ChatGPT:** open **Settings → Connectors** (or Apps & Connectors), add an MCP connector with the same URL and **OAuth** authentication, and tap **Allow**.
+4. Turn the connector on in a chat and ask about your recordings.
 
 That's it. Claude registers itself and renews its own sign-in. You approve once.
 
@@ -80,6 +80,11 @@ Every tool is **read-only**. Claude can't change, send or delete anything.
 | `get_action_items` | Action items across recordings, open ones by default |
 | `get_daily_highlights` | Your Daily Highlights |
 | `library_overview` | Number of recordings and hours, date range, top tags and speakers |
+| `list_people` | People directory with notes and recording counts |
+| `get_person_history` | Recordings and open action items for a specific person (great for meeting prep) |
+| `get_recording_notes` | Your private notes, custom tags and pinned status for a recording |
+
+Built-in MCP **Prompts** are also available: `meeting_prep`, `weekly_recap`, and `open_commitments`.
 
 Claude sees what you see: your own names for recordings and speakers, archived recordings included, Trash excluded.
 

@@ -290,12 +290,19 @@ async def gtasks_task(cfg, title, desc, uid):
 _oauth_states: dict[str, tuple[int, float]] = {}
 
 
+def _prune_oauth_states():
+    cutoff = time.time() - 900
+    for k in [k for k, (_, ts_) in list(_oauth_states.items()) if ts_ < cutoff]:
+        _oauth_states.pop(k, None)
+
+
 @router.get("/api/integrations/google/start")
 async def google_start(request: Request):
     u = require_user(request)
     g = google_conf()
     if not g.get("client_id"):
         raise HTTPException(400, "An admin needs to add a Google OAuth client in Settings → Integrations (admin)")
+    _prune_oauth_states()
     state = secrets.token_urlsafe(24)
     _oauth_states[state] = (u["id"], time.time())
     q = urlencode({"client_id": g["client_id"], "redirect_uri": redirect_uri(request), "response_type": "code",
@@ -398,7 +405,7 @@ def rec_context(u: dict, rec_id: str) -> dict:
     when = (e.get("recording_at") or "")[:16].replace("T", " ")
     return {"title": e["title"], "meta": f"{when} · {round((e.get('duration') or 0) / 60)} min"
             + (f" · {', '.join(e['speakers'][:5])}" if e["speakers"] else ""),
-            "summary_md": got[1] if got else "", "items": action_items(folder, rec),
+            "summary_md": got[1] if got else "", "items": action_items(folder, rec, uid=u["id"], rec_id=rec_id),
             "link": f"{public_url()}/#{rec_id}" if public_url() else None}
 
 
