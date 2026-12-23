@@ -17,7 +17,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 # Speaker-recognition model for "recognise people by voice" (CAM++, VoxCeleb, ~30 MB, Apache-2.0)
 ARG VOICE_MODEL_URL=https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
-ARG VOICE_MODEL_SHA256=357a834f702b80161e5b981182c038e18553c1f2ca752ed6cec2052365d4129b
+ARG VOICE_MODEL_SHA256=98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5
 RUN mkdir -p /srv/models && python -c "import hashlib,sys,urllib.request; p='/srv/models/speaker.onnx'; urllib.request.urlretrieve(sys.argv[1],p); want=sys.argv[2].strip().lower(); got=hashlib.sha256(open(p,'rb').read()).hexdigest(); assert not want or got==want, f'SHA256 mismatch: {got} != {want}'" "$VOICE_MODEL_URL" "$VOICE_MODEL_SHA256" \
     && chmod 644 /srv/models/speaker.onnx
 COPY app/ app/
