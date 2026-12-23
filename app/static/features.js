@@ -831,8 +831,9 @@ PF.renderPeople = async () => {
     ${P.people.length ? `<ul class="users people">${P.people.map(p => `<li data-pid="${p.id}"><span class="nm">
         <input class="pname" value="${esc(p.name)}" aria-label="Name">
         <input class="pnote" value="${esc(p.note || "")}" placeholder="How you know them, e.g. coworker, client at Acme" aria-label="Note">
-        <small>${p.prints ? `Voice learned from ${p.prints} recording${p.prints === 1 ? "" : "s"} (${Math.round(p.seconds)} s)` : "No voice yet: name them in a recording with audio"}${p.last_heard ? " · last heard " + esc(ago(p.last_heard)) : ""}</small></span>
-        <span class="acts">${p.prints ? `<button class="btn ghost" data-forget="${p.id}">Forget voice</button>` : ""}<button class="btn danger" data-del="${p.id}">Remove</button></span></li>`).join("")}</ul>`
+        <small>${p.prints ? `Voice learned from ${p.prints} recording${p.prints === 1 ? "" : "s"} (${Math.round(p.seconds)} s)` : "No voice yet: name them in a recording with audio"}${p.last_heard ? " · last heard " + esc(ago(p.last_heard)) : ""}</small>
+        <div class="inline" hidden data-mergebox="${p.id}"><select data-mtarget="${p.id}">${P.people.filter(o => o.id !== p.id).map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select><button class="btn" data-mgo="${p.id}">Merge</button></div></span>
+        <span class="acts">${P.people.length > 1 ? `<button class="btn ghost" data-merge="${p.id}">Merge into…</button>` : ""}${p.prints ? `<button class="btn ghost" data-forget="${p.id}">Forget voice</button>` : ""}<button class="btn danger" data-del="${p.id}">Remove</button></span></li>`).join("")}</ul>`
       : `<p class="help">No people yet. Name a speaker in any recording and they'll appear here.</p>`}
     <div class="inline" style="margin-top:12px"><input id="newPerson" placeholder="Add a person by name"><input id="newNote" placeholder="How you know them (optional)"><button class="btn ghost" id="addPerson">Add</button></div>
     <p class="help small">Corrections teach it: if a voice match is wrong, type the right name on the recording. Matches need ${Math.round(P.threshold * 100)}% similarity and show their score; names you type yourself are never changed.</p>`;
@@ -848,6 +849,16 @@ PF.renderPeople = async () => {
     li.querySelector(".pname").onblur = e => save("name", e.target);
     li.querySelector(".pnote").onblur = e => save("note", e.target);
     li.querySelectorAll("input").forEach(i => i.onkeydown = e => { if (e.key === "Enter") i.blur(); });
+  });
+  box.querySelectorAll("[data-merge]").forEach(b => b.onclick = () => {
+    const mbox = box.querySelector(`[data-mergebox="${b.dataset.merge}"]`); if (mbox) mbox.hidden = !mbox.hidden;
+  });
+  box.querySelectorAll("[data-mgo]").forEach(b => b.onclick = async () => {
+    const sid = +b.dataset.mgo, tid = +box.querySelector(`[data-mtarget="${sid}"]`).value;
+    b.disabled = true;
+    try { const r = await api("/api/people/merge", jsonOpts("POST", { source_id: sid, target_id: tid }));
+      toast(`Merged into ${r.target_name}`); PF.renderPeople(); loadList(); }
+    catch (err) { toast(err.message); b.disabled = false; }
   });
   box.querySelectorAll("[data-forget]").forEach(b => b.onclick = async () => {
     if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again"; return; }

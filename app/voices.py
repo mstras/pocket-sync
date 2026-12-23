@@ -351,6 +351,67 @@ async def api_person_edit(request: Request, pid: int):
     return out
 
 
+@router.post("/api/people/merge")
+async def api_people_merge(request: Request):
+    """Merge one or more people (and their voiceprints) into a target person."""
+    u = require_user(request)
+    body = await json_body(request)
+    try:
+        target_id = int(body.get("target_id"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Choose a target person to merge into")
+    raw_sources = body.get("source_ids") if body.get("source_ids") is not None else (
+        [body.get("source_id")] if body.get("source_id") is not None else []
+    )
+    source_ids = []
+    for s in raw_sources:
+        try:
+            sid = int(s)
+        except (TypeError, ValueError):
+            continue
+        if sid != target_id and sid not in source_ids:
+            source_ids.append(sid)
+    if not source_ids:
+        raise HTTPException(400, "Choose at least one person to merge")
+
+    old_names: list[str] = []
+    with db() as c:
+        target = c.execute("SELECT * FROM people WHERE id=? AND user_id=?", (target_id, u["id"])).fetchone()
+        if not target:
+            raise HTTPException(404, "target person not found")
+        target_note = (target["note"] or "").strip()
+        latest_heard = target["last_heard"] or ""
+        merged_count = 0
+        for sid in source_ids:
+            src = c.execute("SELECT * FROM people WHERE id=? AND user_id=?", (sid, u["id"])).fetchone()
+            if not src:
+                continue
+            old_names.append(src["name"])
+            if not target_note and (src["note"] or "").strip():
+                target_note = src["note"].strip()
+            if (src["last_heard"] or "") > latest_heard:
+                latest_heard = src["last_heard"]
+            c.execute("UPDATE voiceprints SET person_id=? WHERE person_id=? AND user_id=?", (target_id, sid, u["id"]))
+            c.execute("DELETE FROM people WHERE id=? AND user_id=?", (sid, u["id"]))
+            merged_count += 1
+        if not merged_count:
+            raise HTTPException(404, "no matching source people found")
+        # Keep the newest MAX_PRINTS voiceprints on the target person
+        extra = c.execute("SELECT id FROM voiceprints WHERE person_id=? ORDER BY created_at DESC LIMIT -1 OFFSET ?",
+                          (target_id, MAX_PRINTS)).fetchall()
+        for r in extra:
+            c.execute("DELETE FROM voiceprints WHERE id=?", (r["id"],))
+        c.execute("UPDATE people SET note=?, last_heard=? WHERE id=?",
+                  (target_note[:200], latest_heard or None, target_id))
+        target_name = target["name"]
+
+    updated_recs = sum(_propagate_person_rename(u["id"], old, target_name) for old in old_names)
+    log.info("[%s] merged %d person(s) into %r (%d recordings updated)",
+             u["username"], merged_count, target_name, updated_recs)
+    return {"ok": True, "target_id": target_id, "target_name": target_name,
+            "merged": merged_count, "updated_recordings": updated_recs}
+
+
 @router.get("/api/people/{pid}/dossier")
 async def api_person_dossier(request: Request, pid: int):
     """Profile view for one person: their recordings, total speaking time, and open action items."""

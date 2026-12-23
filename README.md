@@ -24,7 +24,7 @@ Full guides are in [`docs/`](docs/README.md):
 - **Ask Pocket, Deep Research & Infographics:** Chat about one recording or your entire library with clickable `[m:ss]` citations, run multi-search Deep Research reports, and generate one-page printable Infographics.
 - **90 summary templates & custom templates:** Built-in templates across 12 categories plus your own custom templates, with optional auto-run on new recordings.
 - **Interactive action items & Tasks view:** Check off, add, edit, and remove action items (persisted across syncs), browse all open commitments in the dedicated **Tasks** tab, or send them to **Todoist, Google Tasks, Linear, Asana, ClickUp, Notion**, or **Google Keep**.
-- **People Directory, voice recognition & Meeting Prep:** Local CPU voiceprints (CAM++) recognise returning speakers automatically; view per-person dossiers (recordings, speaking time, open tasks) and generate one-click AI **Meeting Prep** briefings.
+- **People Directory, voice recognition & Meeting Prep:** Local CPU voiceprints (CAM++) recognise returning speakers automatically, with **Merge into…** to combine duplicate people and voiceprints; view per-person dossiers (recordings, speaking time, open tasks) and generate one-click AI **Meeting Prep** briefings.
 - **Pinning, renaming, local tags, private notes & transcript edits:** Pin recordings, rename titles, add local tags, write searchable private notes, and correct individual transcript segments or speakers — stored separately so syncs never overwrite them.
 - **Phone uploads & in-browser recorder:** Share audio from iPhone (one-tap Shortcut) or Android (PWA share sheet), upload/drag-and-drop on desktop, or record directly in the browser with optional Opus compression.
 - **Sharing, Archive, Trash & Exports:** Read-only share links (`/s/{token}`) with expiry and view counts, Gmail-style swipe to archive or delete (with Undo and 30-day Trash), and exports to PDF, Word, Markdown, text, SRT/VTT subtitles, JSON, audio, or bulk ZIP.
@@ -338,7 +338,7 @@ Settings → **About** shows which version you're running. For admins, Pocket Li
 - shows a dot on your avatar and on **About**, and "x.y.z available" at the bottom of the Settings menu;
 - shows the release notes, with a link to the release on GitHub and a **Check now** button.
 
-To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.6.0`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
+To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.6.1`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
 
 The check is one anonymous request to `api.github.com`; nothing about your server or recordings is sent. Turn it off with `UPDATE_CHECK=false` in `.env`. Regular users see the version, but not update notices, since only an admin can update.
 
@@ -422,7 +422,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.6.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.6.1`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 
@@ -478,7 +478,7 @@ Everything the app does goes through a JSON API that you can call yourself with 
 | Speakers & actions | `GET/PUT …/speakers`, `POST …/speakers/auto`, `GET …/actions`, `POST …/actions/extract` |
 | Tasks & actions | `GET /api/actions` (`status`, `owner`, `q`), `GET/POST …/actions`, `PATCH/DELETE …/actions/{key}`, `POST …/actions/extract` |
 | Notes, pins, tags, edits | `POST/DELETE …/pin`, `GET/PUT …/note`, `POST/DELETE …/tags`, `PUT/DELETE …/segments/{idx}` |
-| People & voices | `GET/POST /api/people`, `PUT/DELETE /api/people/{id}`, `GET …/dossier`, `POST …/prep`, `POST /api/people/learn` |
+| People & voices | `GET/POST /api/people`, `PUT/DELETE /api/people/{id}`, `POST /api/people/merge`, `GET …/dossier`, `POST …/prep`, `POST /api/people/learn` |
 | Vault, webhooks & calendar | `POST /api/vault/sync`, `GET/POST /api/webhooks`, `PUT/DELETE/POST …/test`, `GET/POST /api/calendars`, `POST …/calendar-match` |
 | Search | `POST /api/search/reindex` |
 | Ask | `GET/POST /api/chats`, `GET/DELETE /api/chats/{id}`, `POST /api/chats/{id}/messages` (`mode`: `ask` or `research`), `POST …/messages/{mid}/infographic` |

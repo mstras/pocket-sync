@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.6.1 — 2026-12-23
+
+### Added
+- **Merge known voices:** In **Settings → People & voices**, use **Merge into…** (`POST /api/people/merge`) to combine duplicate people and transfer their voiceprints, notes, and speaker labels across existing recordings.
+
 ## v1.6.0 — 2026-12-23
 
 ### Added

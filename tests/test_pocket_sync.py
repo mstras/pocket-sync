@@ -189,6 +189,38 @@ def test_person_rename_propagation_and_dossier(app_env):
     assert len(dos["open_tasks"]) == 1
 
 
+def test_merge_known_voices(app_env):
+    client, main, _ = app_env
+    admin = main.get_user_by_name("admin")
+    seed_recording(main, admin["id"], rec_id="rec_m1")
+    assert client.put("/api/recordings/rec_m1/speakers", json={"spk_1": "Al"}).status_code == 200
+    assert client.post("/api/people", json={"name": "Alex", "note": "Matrix VP"}).status_code == 200
+
+    ppl = client.get("/api/people").json()["people"]
+    al_id = next(p["id"] for p in ppl if p["name"] == "Al")
+    alex_id = next(p["id"] for p in ppl if p["name"] == "Alex")
+
+    # Seed synthetic voiceprints on both
+    import numpy as np
+    from app.voices import save_print
+    emb = np.ones(192, dtype="float32").tolist()
+    save_print(admin["id"], al_id, "rec_m1", "spk_1", emb, 8.0)
+    save_print(admin["id"], alex_id, "rec_m2", "spk_0", emb, 10.0)
+
+    r = client.post("/api/people/merge", json={"source_id": al_id, "target_id": alex_id})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["merged"] == 1
+    assert data["updated_recordings"] == 1
+
+    # Source removed, target has both voiceprints, recording speaker updated to Alex
+    ppl_after = client.get("/api/people").json()["people"]
+    assert all(p["id"] != al_id for p in ppl_after)
+    alex_after = next(p for p in ppl_after if p["id"] == alex_id)
+    assert alex_after["prints"] == 2
+    assert "Alex" in client.get("/api/recordings/rec_m1").json()["speakers"]
+
+
 def test_fts5_search_chunks_and_snippets(app_env):
     client, main, _ = app_env
     admin = main.get_user_by_name("admin")
