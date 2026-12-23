@@ -33,25 +33,6 @@ Full guides are in [`docs/`](docs/README.md):
 
 Full release history is in the [changelog](CHANGELOG.md).
 
-## Pocket Pro features, self-hosted
-
-| Pocket Pro feature | In Pocket Library |
-|---|---|
-| Highest-accuracy transcription | Pocket's transcript is always saved. Optionally, a second transcript from **Gemini**, per recording or automatically. |
-| Live transcription while recording | **Not possible** on the Pocket device itself, though you can record voice memos directly in Pocket Library's **in-browser recorder**. |
-| Speakers named automatically | Recognises **people you've named before by their voice**, uses `.ics` calendar attendees and your People list as hints, and works out the rest with AI. You can also edit names per speaker or per segment. |
-| Ask Pocket, unlimited, with Deep Research and infographics | **Ask** about one recording or your whole library, with citations that jump to the exact moment. **Deep Research** plans several searches and writes a cited report. **Infographics** for any recording or report. No limits. |
-| Summaries kept forever | Everything is stored on your server, forever. |
-| 80+ summary templates, plus your own | **90 built-in templates** in 12 categories (meetings, sales, lending, legal, product, learning, personal…), plus your own. One can run automatically on every new recording. |
-| Summaries emailed to you | Through your own SMTP server, for each new recording. |
-| Daily Highlights | A daily digest at the hour you choose, in the app and by email. |
-| Exports: PDF, DOCX, Markdown, bulk export, no branding | PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON and audio. Bulk **ZIP** export of any selection, plus **Obsidian / Markdown vault** sync. No branding. |
-| Import audio from other apps | **Share sheet** on iPhone and Android, upload button, drag-and-drop, and **in-browser recorder**. Transcribed automatically with Gemini or OpenAI. |
-| Use your recordings in Claude & ChatGPT | **MCP connector** (`/mcp`) with OAuth 2.1: Claude and ChatGPT can search, read and cite your recordings, people, notes, and tasks. |
-| Task, notes & automation apps | **Todoist, Google Tasks, Linear, Asana, ClickUp, Notion**, **Google Keep** (Workspace), plus **outgoing webhooks** for n8n, Home Assistant, Slack, or Discord. |
-
-All AI features run on **Gemini, OpenAI, Anthropic Claude, OpenAI-compatible APIs, or your own Ollama**, chosen per feature by an admin.
-
 ## Screenshots
 
 Taken from the real v1.6.0 app running against sample data (headless Chrome; desktop at 1440×900, phone at 390×844). The files are in [`docs/mockups/`](docs/mockups).
