@@ -13,89 +13,48 @@ pocket-sync copies your Pocket AI recordings to your own server (audio, transcri
 Full guides are in [`docs/`](docs/README.md):
 
 - **Getting started:** [Installation](docs/install.md) · [Configuration](docs/configuration.md) · [Users and administration](docs/admin.md)
-- **Using it:** [The library](docs/library.md) · [AI features](docs/ai.md) · [People and voices](docs/people-and-voices.md) · [Phone and uploads](docs/phone-and-uploads.md) · [Sharing and exports](docs/sharing-and-exports.md) · [Email and Daily Highlights](docs/email-and-highlights.md) · [Task and notes apps](docs/apps.md) · [Claude connector](docs/claude.md)
+- **Using it:** [The library](docs/library.md) · [AI features](docs/ai.md) · [People and voices](docs/people-and-voices.md) · [Phone and uploads](docs/phone-and-uploads.md) · [Sharing and exports](docs/sharing-and-exports.md) · [Email and Daily Highlights](docs/email-and-highlights.md) · [Task and notes apps](docs/apps.md) · [AI connectors (Claude & ChatGPT)](docs/claude.md)
 - **Reference:** [API](docs/api.md) · [Data and privacy](docs/data-and-privacy.md) · [Troubleshooting](docs/troubleshooting.md)
 
-## What's new in 1.6.0
+## Features
 
-- **Multi-provider AI.** Use **OpenAI** (including audio transcription), **Anthropic Claude**, or any **OpenAI-compatible endpoint** (OpenRouter, Groq, LM Studio, vLLM) alongside Gemini and Ollama — per feature, with keys configurable in Settings → AI.
-- **Interactive Action Items & Tasks view.** Tick tasks off, add your own, and manage open commitments across your whole library in the new **Tasks** tab.
-- **People Directory & Meeting Prep.** Click anyone in the **People** tab to see their recordings, talk time, open tasks, and generate an AI **Meeting Prep** briefing.
-- **Pins, local tags, private notes & transcript edits.** Pin recordings, add local tags, write searchable private notes, and correct individual transcript segments or speakers without touching Pocket's raw data.
-- **SQLite FTS5 + Hybrid Semantic Search.** Instant incremental indexing with highlighted search snippets and optional vector embeddings.
-- **Obsidian Vault sync, Outgoing Webhooks, Calendar matching (.ics) & In-browser Recorder.**
-- **Expanded MCP connector (Claude & ChatGPT).** New people/notes tools, meeting prep prompts, and ChatGPT OAuth connector setup.
+- **Automatic sync & multi-user library:** Mirrors Pocket recordings (audio, transcript, summaries, action items, raw JSON) via webhook or periodic polling. Multiple users share one install, each with their own private library, Pocket key, and settings.
+- **Multi-provider AI:** Choose per feature between **Gemini**, **OpenAI** (including audio transcription), **Anthropic Claude**, any **OpenAI-compatible** endpoint (OpenRouter, Groq, LM Studio, vLLM), or local **Ollama**, with automatic retries and fallback models.
+- **Fast search (FTS5 + hybrid semantic):** Incremental SQLite FTS5 indexing with highlighted search snippets, plus optional vector embeddings fused via Reciprocal Rank Fusion.
+- **Ask Pocket, Deep Research & Infographics:** Chat about one recording or your entire library with clickable `[m:ss]` citations, run multi-search Deep Research reports, and generate one-page printable Infographics.
+- **90 summary templates & custom templates:** Built-in templates across 12 categories plus your own custom templates, with optional auto-run on new recordings.
+- **Interactive action items & Tasks view:** Check off, add, edit, and remove action items (persisted across syncs), browse all open commitments in the dedicated **Tasks** tab, or send them to **Todoist, Google Tasks, Linear, Asana, ClickUp, Notion**, or **Google Keep**.
+- **People Directory, voice recognition & Meeting Prep:** Local CPU voiceprints (CAM++) recognise returning speakers automatically; view per-person dossiers (recordings, speaking time, open tasks) and generate one-click AI **Meeting Prep** briefings.
+- **Pinning, renaming, local tags, private notes & transcript edits:** Pin recordings, rename titles, add local tags, write searchable private notes, and correct individual transcript segments or speakers — stored separately so syncs never overwrite them.
+- **Phone uploads & in-browser recorder:** Share audio from iPhone (one-tap Shortcut) or Android (PWA share sheet), upload/drag-and-drop on desktop, or record directly in the browser with optional Opus compression.
+- **Sharing, Archive, Trash & Exports:** Read-only share links (`/s/{token}`) with expiry and view counts, Gmail-style swipe to archive or delete (with Undo and 30-day Trash), and exports to PDF, Word, Markdown, text, SRT/VTT subtitles, JSON, audio, or bulk ZIP.
+- **Email, Daily Highlights, Obsidian Vault, Webhooks & Calendar matching:** Emailed summaries and scheduled Daily Highlights, YAML-frontmatter Markdown export to an Obsidian vault, HMAC-signed outgoing webhooks, and `.ics` calendar matching for titles and attendee speaker hints.
+- **Claude & ChatGPT MCP connector:** Read-only MCP server at `/mcp` with one-step OAuth 2.1 sign-in, tools for recordings, action items, people, and notes, plus built-in prompts (`meeting_prep`, `weekly_recap`, `open_commitments`).
 
-## What's new in 1.5.8
-
-- **Rename a recording.** Tap its title (or the pencil next to it) to give it your own name. Syncing from Pocket never overwrites it, and **Use Pocket's name** puts the original back.
-
-## What's new in 1.5.7
-
-- **Connect Claude in one step.** Add Pocket Library as a custom connector in the Claude app or claude.ai, tap **Connect**, and approve. No token to copy. See [Use your recordings in Claude](#use-your-recordings-in-claude).
-
-## What's new in 1.5.6
-
-- **Pocket Library remembers people.** When you name a speaker, it learns who they are and what they sound like. New recordings are checked against the voices you know, so people are named even when nobody says their name, and the AI gets your People list as hints for everyone else. Voiceprints are made and kept on your server. See [People and voice recognition](#people-and-voice-recognition).
-
-## What's new in 1.5.4
-
-- **Swipe to archive or delete**, like Gmail. On a phone or tablet, swipe a recording right to archive it or left to delete it, with Undo. Choose what each direction does in Settings → Account.
-- **Share links.** Share a recording's summary, action items, transcript and audio as a read-only web page that anyone with the link can open, no sign-in. Choose what it shows and how long it works, and turn it off any time. See [Sharing a recording](#sharing-a-recording).
-- **Archive.** Archived recordings leave the library list but stay searchable and keep everything. Find them under **Archived** at the bottom of the list. There's also an Archive button on each recording and in Select mode. See [Archiving and swiping](#archiving-and-swiping).
-
-## What's new in 1.5.3
-
-- **Tidier Settings.** Settings is now split into pages (Account, Summaries, Email & highlights, Task & notes apps, Share from your phone, Claude connector, plus Users, AI, Server and Google for admins) instead of one long list. On a phone it opens to a menu.
-- **Version and updates.** Settings → **About** shows the installed version and, for admins, whether a newer release is out, with its release notes. A dot on your avatar means an update is available. See [Updates](#updates).
-
-## What's new in 1.5.0
-
-- **Send recordings from your phone.** Share any audio file (Voice Memos, WhatsApp voice notes, other recorders) to Pocket Library from the iPhone or Android share sheet, or upload it on the web. It's transcribed with Gemini automatically and then works like any other recording. See [Send recordings from your phone](#send-recordings-from-your-phone) for step-by-step guides for iPhone and Android.
-
-## What's new in 1.4.0
-
-- **Delete recordings** from the library, one at a time or several at once, with **Undo**. Deleted recordings go to **Trash** for 30 days, where you can restore them or delete them for good. See [Deleting recordings](#deleting-recordings).
-- Gemini overload (`503 UNAVAILABLE`) is now retried automatically, with fallback models and optional Ollama (from 1.3.1).
-
-## What's new in 1.3.0
-
-- **Claude connector:** search your recordings from any Claude chat. Pocket Library is now a read-only MCP server at `/mcp`; see [Use your recordings in Claude](#use-your-recordings-in-claude).
-
-## What's new in 1.2.0
-
-- **Ask Pocket** and **Deep Research** across your recordings, with citations that jump to the exact moment
-- **Infographics** for any recording or research report
-- **90 summary templates**, plus your own, and **automatic speaker names**
-- **Send action items** to Todoist, Google Tasks, Linear, Asana, ClickUp, Notion or Google Keep
-- **Emailed summaries** and **Daily Highlights**
-- **Exports** to PDF, Word, Markdown, text, subtitles and audio, plus bulk ZIP
-- AI runs on **Gemini or your own Ollama**, chosen per feature
-
-Full details are in the [changelog](CHANGELOG.md).
+Full release history is in the [changelog](CHANGELOG.md).
 
 ## Pocket Pro features, self-hosted
 
 | Pocket Pro feature | In Pocket Library |
 |---|---|
 | Highest-accuracy transcription | Pocket's transcript is always saved. Optionally, a second transcript from **Gemini**, per recording or automatically. |
-| Live transcription while recording | **Not possible.** Recording and live transcription happen on Pocket's device and app. |
-| Speakers named automatically | Recognises **people you've named before by their voice**, and the AI works out the rest from the conversation, using your People list as hints. Runs automatically on new recordings; you can also type names yourself. |
+| Live transcription while recording | **Not possible** on the Pocket device itself, though you can record voice memos directly in Pocket Library's **in-browser recorder**. |
+| Speakers named automatically | Recognises **people you've named before by their voice**, uses `.ics` calendar attendees and your People list as hints, and works out the rest with AI. You can also edit names per speaker or per segment. |
 | Ask Pocket, unlimited, with Deep Research and infographics | **Ask** about one recording or your whole library, with citations that jump to the exact moment. **Deep Research** plans several searches and writes a cited report. **Infographics** for any recording or report. No limits. |
 | Summaries kept forever | Everything is stored on your server, forever. |
 | 80+ summary templates, plus your own | **90 built-in templates** in 12 categories (meetings, sales, lending, legal, product, learning, personal…), plus your own. One can run automatically on every new recording. |
 | Summaries emailed to you | Through your own SMTP server, for each new recording. |
 | Daily Highlights | A daily digest at the hour you choose, in the app and by email. |
-| Exports: PDF, DOCX, Markdown, bulk export, no branding | PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON and audio. Bulk **ZIP** export of any selection. No branding. |
-| Import audio from other apps | **Share sheet** on iPhone and Android, upload button and drag-and-drop on the web. Transcribed automatically with Gemini. |
-| Use your recordings in Claude | **Claude connector** (MCP): Claude can search, read and cite your recordings from any chat. |
-| Task and notes apps | **Todoist, Google Tasks, Linear, Asana, ClickUp, Notion** and **Google Keep** (Workspace accounts only). Send action items by hand, or automatically for every new recording. |
+| Exports: PDF, DOCX, Markdown, bulk export, no branding | PDF, Word, Markdown, text, SRT/VTT subtitles, raw JSON and audio. Bulk **ZIP** export of any selection, plus **Obsidian / Markdown vault** sync. No branding. |
+| Import audio from other apps | **Share sheet** on iPhone and Android, upload button, drag-and-drop, and **in-browser recorder**. Transcribed automatically with Gemini or OpenAI. |
+| Use your recordings in Claude & ChatGPT | **MCP connector** (`/mcp`) with OAuth 2.1: Claude and ChatGPT can search, read and cite your recordings, people, notes, and tasks. |
+| Task, notes & automation apps | **Todoist, Google Tasks, Linear, Asana, ClickUp, Notion**, **Google Keep** (Workspace), plus **outgoing webhooks** for n8n, Home Assistant, Slack, or Discord. |
 
-All AI features run on **Gemini** or your own **Ollama**, chosen per feature by an admin. And with the **Claude connector**, Claude itself can search your library.
+All AI features run on **Gemini, OpenAI, Anthropic Claude, OpenAI-compatible APIs, or your own Ollama**, chosen per feature by an admin.
 
 ## Screenshots
 
-Taken from the real v1.3.0 app running against sample data (headless Chrome; desktop at 1440×900, phone at 390×844). The files are in [`docs/mockups/`](docs/mockups).
+Taken from the real v1.6.0 app running against sample data (headless Chrome; desktop at 1440×900, phone at 390×844). The files are in [`docs/mockups/`](docs/mockups).
 
 ### Desktop
 
@@ -154,6 +113,14 @@ Taken from the real v1.3.0 app running against sample data (headless Chrome; des
 | Uploaded recording, transcribing | Share from your phone (settings) |
 |---|---|
 | <img src="docs/mockups/desktop-upload-light.png" alt="Uploaded recording being transcribed"> | <img src="docs/mockups/desktop-share-settings-light.png" alt="Share from your phone settings"> |
+
+| Tasks & People (v1.6.0) | AI providers & Automations |
+|---|---|
+| <img src="docs/mockups/desktop-tasks-light.png" alt="Tasks view"> | <img src="docs/mockups/desktop-people-dossier-light.png" alt="People directory and AI Meeting Prep"> |
+
+| Webhooks, Vault & Calendar | Browser quick recorder |
+|---|---|
+| <img src="docs/mockups/desktop-automations-light.png" alt="Webhooks, Vault and Calendar settings"> | <img src="docs/mockups/desktop-recorder-light.png" alt="In-browser quick recorder"> |
 
 ### Phone
 
@@ -390,7 +357,7 @@ Settings → **About** shows which version you're running. For admins, Pocket Li
 - shows a dot on your avatar and on **About**, and "x.y.z available" at the bottom of the Settings menu;
 - shows the release notes, with a link to the release on GitHub and a **Check now** button.
 
-To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.5.8`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
+To update, change the image tag in your compose file (for example `ghcr.io/mstras/pocket-sync:1.6.0`, or use `:latest`), then pull and redeploy. Your recordings and settings live in the data folder and are kept.
 
 The check is one anonymous request to `api.github.com`; nothing about your server or recordings is sent. Turn it off with `UPDATE_CHECK=false` in `.env`. Regular users see the version, but not update notices, since only an admin can update.
 
@@ -474,7 +441,7 @@ data/
 
 1. Make a folder for the stack and its data, e.g. `mkdir -p ~/pocket-sync/data && cd ~/pocket-sync`
 2. Put [`docker-compose.yml`](docker-compose.yml) and a `.env` (copied from [`.env.example`](.env.example)) in that folder. Set `ADMIN_USERNAME` and `UI_PASSWORD` for the first admin. Add `POCKET_API_KEY` too if you like, or paste it in Settings later.
-3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.5.8`. To build from source instead, switch `image:` for `build: .` in the compose file.
+3. Run `docker compose up -d` (or deploy it as a stack in Portainer, Dockge or similar). The compose file pulls the prebuilt image `ghcr.io/mstras/pocket-sync:1.6.0`. To build from source instead, switch `image:` for `build: .` in the compose file.
 4. Point your reverse proxy at port 8095, e.g. `https://pocket.example.com`.
 5. Sign in and add the other users under **Settings → Users**. Each of them signs in, pastes their Pocket API key, and optionally sets up the webhook for instant sync (see below).
 
@@ -528,13 +495,18 @@ Everything the app does goes through a JSON API that you can call yourself with 
 | Trash | `GET /api/trash`, `POST /api/trash/{id}/restore`, `DELETE /api/trash/{id}`, `DELETE /api/trash` (empty), `POST /api/trash/{id}/resync` |
 | Summaries | `GET /api/templates`, `POST/PUT/DELETE /api/templates[/{id}]`, `GET/POST …/summaries`, `DELETE …/summaries/{template}` |
 | Speakers & actions | `GET/PUT …/speakers`, `POST …/speakers/auto`, `GET …/actions`, `POST …/actions/extract` |
+| Tasks & actions | `GET /api/actions` (`status`, `owner`, `q`), `GET/POST …/actions`, `PATCH/DELETE …/actions/{key}`, `POST …/actions/extract` |
+| Notes, pins, tags, edits | `POST/DELETE …/pin`, `GET/PUT …/note`, `POST/DELETE …/tags`, `PUT/DELETE …/segments/{idx}` |
+| People & voices | `GET/POST /api/people`, `PUT/DELETE /api/people/{id}`, `GET …/dossier`, `POST …/prep`, `POST /api/people/learn` |
+| Vault, webhooks & calendar | `POST /api/vault/sync`, `GET/POST /api/webhooks`, `PUT/DELETE/POST …/test`, `GET/POST /api/calendars`, `POST …/calendar-match` |
+| Search | `POST /api/search/reindex` |
 | Ask | `GET/POST /api/chats`, `GET/DELETE /api/chats/{id}`, `POST /api/chats/{id}/messages` (`mode`: `ask` or `research`), `POST …/messages/{mid}/infographic` |
 | Infographics & highlights | `GET/POST …/infographic`, `GET/POST /api/highlights` |
 | Export | `GET …/export/{pdf,docx,md,txt,srt,vtt,json,audio}`, `POST /api/export` (bulk ZIP), `GET /api/exports/{file}` |
 | Apps | `GET /api/integrations`, `PUT/DELETE /api/integrations/{app}`, `POST …/send`, Google OAuth at `/api/integrations/google/start` |
 | Settings | `GET/PUT /api/settings`, `POST /api/email/test`; admin: `/api/admin/ai`, `/api/admin/email`, `/api/admin/google`, `/api/users` |
 | Jobs | Long tasks return `{"job": id}`; poll `GET /api/jobs/{id}` |
-| Claude connector | `POST /mcp` (MCP Streamable HTTP, `Authorization: Bearer psk_…`), `GET/POST /api/tokens`, `DELETE /api/tokens/{id}` |
+| AI connectors (MCP) | `POST /mcp` (MCP Streamable HTTP + OAuth 2.1), `GET/POST /api/tokens`, `DELETE /api/tokens/{id}` |
 | Sync | `POST /webhook` (HMAC; the signature identifies the user), `POST /sync[?full=true]` (admin session or `Bearer $ADMIN_TOKEN`), `GET /healthz` |
 
 Requests that change things only accept JSON bodies, and failed sign-ins are rate-limited (10 per IP per 10 minutes).

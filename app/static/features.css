@@ -315,9 +315,12 @@ h4.lh{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;co
 
 
 /* ---- v1.6: pin, tags, notes, interactive actions, segment edits, tasks, people, recorder, webhooks, calendars */
-.nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:4px}
 .nav::-webkit-scrollbar{display:none}
-.nav button{padding:0 8px;font-size:12.5px;white-space:nowrap}
+.nav button{padding:0 6px;font-size:12px;gap:4px;white-space:nowrap;flex:1 0 auto}
+.nav button svg{width:13px;height:13px;flex:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn svg{width:15px;height:15px;flex:none}
 .pin-star{color:var(--accent);font-size:12px}
 .iconbtn.pinned{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--line-2))}
 .tag.local{padding-right:4px}
