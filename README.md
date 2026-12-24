@@ -500,4 +500,4 @@ Requests that change things only accept JSON bodies, and failed sign-ins are rat
 
 ## License
 
-[MIT](LICENSE) © 2026 mstras. pocket-sync is an independent project and isn't affiliated with Pocket. It uses Pocket's public API under your own account and API key.
+[MIT](LICENSE) © 2026 Michael Strasser. pocket-sync is an independent project and isn't affiliated with Pocket. It uses Pocket's public API under your own account and API key.
