@@ -2,7 +2,7 @@
 
 <h1 align="center">pocket-sync</h1>
 
-![version](https://img.shields.io/github/v/release/mstras/pocket-sync?label=version) ![image](https://img.shields.io/badge/image-ghcr.io%2Fmstras%2Fpocket--sync-blue) ![license](https://img.shields.io/badge/license-MIT-green)
+![version](https://img.shields.io/github/v/release/mstras/pocket-sync?label=version) ![image](https://img.shields.io/badge/image-ghcr.io%2Fmstras%2Fpocket--sync-blue) ![license](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)
 
 pocket-sync copies your Pocket AI recordings to your own server (audio, transcript, summaries, action items and the raw JSON) and adds **Pocket Library**: a web app for desktop and phone with the features of Pocket's Pro plan, running on your hardware. Several people can share one install, and each sees only their own recordings.
 
@@ -500,4 +500,4 @@ Requests that change things only accept JSON bodies, and failed sign-ins are rat
 
 ## License
 
-[MIT](LICENSE) © 2026 Michael Strasser. pocket-sync is an independent project and isn't affiliated with Pocket. It uses Pocket's public API under your own account and API key.
+Copyright © 2026 Michael Strasser. All rights reserved. The source code is published for viewing only: it may not be used, copied, modified, hosted or redistributed without written permission. See [LICENSE](LICENSE). Versions released before December 23, 2026 were published under the MIT license. pocket-sync is an independent project and isn't affiliated with Pocket. It uses Pocket's public API under your own account and API key.

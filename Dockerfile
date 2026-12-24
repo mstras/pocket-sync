@@ -6,7 +6,7 @@ LABEL org.opencontainers.image.title="pocket-sync" \
       org.opencontainers.image.description="Self-hosted mirror and web library for Pocket AI recordings" \
       org.opencontainers.image.source="https://github.com/mstras/pocket-sync" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="LicenseRef-Proprietary"
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
