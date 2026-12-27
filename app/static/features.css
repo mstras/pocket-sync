@@ -371,3 +371,8 @@ h4.lh{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;co
 .setpane[data-show="automations"] .sec[data-g="automations"]{display:block}
 .provider-card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px;background:var(--bg)}
 .provider-card h5{margin:0 0 6px;font:600 13.5px var(--sans);display:flex;align-items:center;justify-content:space-between;gap:8px}
+
+.copyfield{display:flex;gap:8px;align-items:center}
+.copyfield input{flex:1;min-width:0;height:40px;font:13px var(--mono);color:var(--ink);background:var(--bg);border:1px solid var(--line-2);border-radius:8px;padding:0 10px;-webkit-user-select:text;user-select:text}
+.copyfield .btn{flex:none}
+#freshTok{margin-top:12px}

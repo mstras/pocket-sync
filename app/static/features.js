@@ -754,14 +754,32 @@ PF.wireTranscription = d => {
     if (fs.length) { e.preventDefault(); PF.upload(fs); } });
 })();
 
+/* A selectable, read-only field with a Copy button. Works on phones: if the clipboard API
+   is refused, the text is selected and copied the old way, and it can always be long-pressed. */
+PF.copyField = text => `<div class="copyfield"><input readonly value="${esc(text)}" spellcheck="false" autocapitalize="off"><button type="button" class="btn ghost">Copy</button></div>`;
+PF.wireCopyFields = root => root?.querySelectorAll(".copyfield").forEach(f => {
+  const inp = f.querySelector("input"), btn = f.querySelector("button");
+  inp.onfocus = inp.onclick = () => inp.setSelectionRange(0, inp.value.length);
+  btn.onclick = async () => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(inp.value); ok = true; } catch {}
+    if (!ok) { inp.focus(); inp.setSelectionRange(0, inp.value.length); try { ok = document.execCommand("copy"); } catch {} }
+    toast(ok ? "Copied" : "Selected. Tap and hold, then Copy");
+    if (ok) { btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy", 1800); }
+  };
+});
+
 PF.renderShare = async (fresh) => {
   const box = $("#shareBody"); if (!box) return;
   const T = await api("/api/tokens"), mine = T.tokens.filter(t => t.scope === "upload");
   const https = /^https:/.test(T.upload_url);
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const freshBox = fresh ? `<div class="newsum" id="freshTok"><b style="font-size:14px">Copy these now. They won't be shown again.</b>
+      <p class="help" style="margin:8px 0 4px">Shortcut URL (includes the token), for the iPhone Shortcut:</p>
+      ${PF.copyField(T.upload_url + "?token=" + fresh)}
+      <p class="help" style="margin:10px 0 4px">Token only, for an <code>Authorization: Bearer</code> header (HTTP Shortcuts on Android):</p>
+      ${PF.copyField(fresh)}</div>` : "";
   const manual = `
-    ${fresh ? `<div class="newsum"><b style="font-size:14px">Your Shortcut URL. Copy it now; it includes your new token and won't be shown again.</b>
-      <div class="copy" style="margin-top:8px"><code>${esc(T.upload_url)}?token=${esc(fresh)}</code><button data-copy="${esc(T.upload_url + "?token=" + fresh)}">Copy</button></div></div>` : ""}
     <ol class="steps">
       <li>Tap <b>Create upload token</b> below and copy the <b>Shortcut URL</b> it shows.</li>
       <li>In the <b>Shortcuts</b> app, tap <b>+</b> and name it <b>Send to Pocket Library</b>. Tap <b>ⓘ</b>, turn on <b>Show in Share Sheet</b>, and set it to receive <b>Media</b> and <b>Files</b>.</li>
@@ -789,8 +807,10 @@ PF.renderShare = async (fresh) => {
     <ul class="users">${mine.map(t => `<li><span class="av">${UPLOAD_ICON}</span><span class="nm"><b>${esc(t.name)} <span class="badge">…${esc(t.hint)}</span></b>
       <small>Created ${esc(ago(t.created_at))} · ${t.last_used ? "last used " + esc(ago(t.last_used)) : "never used"}</small></span>
       <span class="acts"><button class="btn danger" data-revoke="${t.id}">Revoke</button></span></li>`).join("")}</ul>
-    <div class="inline"><input id="upName" placeholder="Token name, e.g. iPhone" value="iPhone"><button class="btn ghost" id="upMake">Create upload token</button></div>`;
-  box.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); } catch { toast("Select it and copy"); } });
+    <div class="inline"><input id="upName" placeholder="Token name, e.g. iPhone" value="iPhone"><button class="btn ghost" id="upMake">Create upload token</button></div>
+    ${freshBox}`;
+  PF.wireCopyFields(box);
+  if (fresh) $("#freshTok")?.scrollIntoView({ block: "center", behavior: "smooth" });
   const ios = $("#iosSetup");
   if (ios) ios.onclick = async () => {
     ios.disabled = true;
@@ -806,10 +826,10 @@ PF.renderShare = async (fresh) => {
     } catch {}
     let url; try { url = await made; } catch (err) { toast(err.message); ios.disabled = false; return; }
     $("#iosOut").innerHTML = `<div class="newsum" style="margin-top:12px"><b style="font-size:14px">${copied ? "Copied your Shortcut URL." : "Copy your Shortcut URL:"}</b>
-      <div class="copy" style="margin-top:8px"><code>${esc(url)}</code><button data-copy2="${esc(url)}">Copy</button></div>
+      <div style="margin-top:8px">${PF.copyField(url)}</div>
       <p class="help" style="margin:10px 0 0">${copied ? "Opening the Shortcut… paste it into the box and tap <b>Add Shortcut</b>." : "Then open the Shortcut, paste it into the box and tap <b>Add Shortcut</b>."}</p>
       <div class="rowbtns"><a class="btn ghost" href="${esc(T.ios_shortcut_url)}">Open the Shortcut</a></div></div>`;
-    $("#iosOut [data-copy2]").onclick = async e => { try { await navigator.clipboard.writeText(e.currentTarget.dataset.copy2); toast("Copied"); } catch { toast("Select it and copy"); } };
+    PF.wireCopyFields($("#iosOut"));
     ios.disabled = false;
     if (copied && isIOS) setTimeout(() => { location.href = T.ios_shortcut_url; }, 700);
   };
@@ -1353,10 +1373,11 @@ PF.renderConnector = async (fresh) => {
         + `<details class="manual"><summary>Claude Code, Claude Desktop config, or other MCP apps (token)</summary>
           <p class="help">For apps that take a fixed token instead of signing in, create one and send it as the header <code>Authorization: Bearer &lt;token&gt;</code>.</p>
           ${fresh ? `<div class="newsum"><b style="font-size:14px">Your new token. Copy it now; it won't be shown again.</b>
-            <div class="copy" style="margin-top:8px"><code>${esc(fresh)}</code><button data-copy="${esc(fresh)}">Copy</button></div></div>` : ""}
+            <div style="margin-top:8px">${PF.copyField(fresh)}</div></div>` : ""}
           ${keys.length ? `<ul class="users">${keys.map(t => row(t, false)).join("")}</ul>` : ""}
           <div class="inline"><input id="tokName" placeholder="Token name, e.g. Claude Code" value="Claude Code"><button class="btn ghost" id="tokMake">Create token</button></div></details>`; })()}`;
   if (fresh) box.querySelector("details.manual").open = true;
+  PF.wireCopyFields(box);
   box.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); } catch { toast("Select it and copy"); } });
   $("#tokMake").onclick = async () => { const r = await api("/api/tokens", jsonOpts("POST", { name: $("#tokName").value })); PF.renderConnector(r.token); };
   box.querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {

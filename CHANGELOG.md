@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.6.2 — 2026-12-27
+
+### Fixed
+- **New upload token couldn't be copied.** After **Create upload token** in Settings → Share from your phone, the token was shown inside the collapsed "Build the Shortcut yourself instead" section, and its text was cut off, so on a phone you couldn't see or select it.
+  - The new token now appears right below the **Create upload token** button, and the page scrolls to it.
+  - It shows both the **Shortcut URL** (for the iPhone Shortcut) and the **token on its own** (for an `Authorization: Bearer` header, such as HTTP Shortcuts on Android).
+  - Each is in a full, selectable box with a **Copy** button. If the phone refuses the copy, the text is selected so you can tap and hold to copy it.
+- The same copy box is used for the iPhone one-tap setup and for new Claude connector tokens.
+
 ## v1.6.1 — 2026-12-23
 
 ### Added
