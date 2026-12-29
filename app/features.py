@@ -73,7 +73,8 @@ USER_DEFAULTS = {
     "voice_id": True,         # recognise people by voice in new recordings
     "swipe_left": "delete",   # phone list: swipe a recording left / right to …
     "swipe_right": "archive",
-    "vault_sync": False,      # write YAML-frontmatter Markdown notes to OBSIDIAN_DIR / VAULT_DIR
+    "vault_sync": False,
+    "upload_titles": "auto",  # name uploads like Pocket: auto (always) | generic (only made-up file names) | file      # write YAML-frontmatter Markdown notes to OBSIDIAN_DIR / VAULT_DIR
 }
 
 
@@ -1030,6 +1031,8 @@ async def api_settings_save(request: Request):
     u = require_user(request)
     body = await json_body(request)
     allowed = {k: body[k] for k in USER_DEFAULTS if k in body and k != "automations_since"}
+    if "upload_titles" in allowed and allowed["upload_titles"] not in ("auto", "generic", "file"):
+        raise HTTPException(400, "upload_titles must be auto, generic or file")
     for k in ("swipe_left", "swipe_right"):
         if k in allowed and allowed[k] not in ("archive", "delete", "none"):
             raise HTTPException(400, f"{k} must be archive, delete or none")

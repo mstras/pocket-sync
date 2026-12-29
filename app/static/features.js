@@ -900,9 +900,10 @@ PF.wireTitle = (d) => {
     h.classList.add("editing");
     h.innerHTML = `<input class="titlein" maxlength="200" value="${esc(d.title)}" aria-label="Recording name">
       <div class="titlebar"><button class="btn" data-a="save">Save</button><button class="btn ghost" data-a="cancel">Cancel</button>
+      ${PF.aiReady ? `<button class="mini" data-a="suggest" title="Write a title from what was said">✨ Suggest</button>` : ""}
       ${d.renamed ? `<button class="mini" data-a="reset" title="${esc(d.original_title)}">Use ${d.source === "upload" ? "the original" : "Pocket's"} name</button>` : ""}</div>`;
     const inp = h.querySelector("input"); inp.focus(); inp.select();
-    let done = false;
+    let done = false, busy = false;
     const finish = async (title) => {
       if (done) return; done = true;
       if (title !== null && title.trim() !== d.title) {
@@ -920,7 +921,15 @@ PF.wireTitle = (d) => {
     h.querySelector('[data-a="save"]').onclick = () => finish(inp.value);
     h.querySelector('[data-a="cancel"]').onclick = () => finish(null);
     const rs = h.querySelector('[data-a="reset"]'); if (rs) rs.onclick = () => finish("");
-    inp.onblur = () => setTimeout(() => { if (!done && document.activeElement !== inp) finish(inp.value); }, 120);
+    const sg = h.querySelector('[data-a="suggest"]');
+    if (sg) sg.onclick = async () => {
+      sg.disabled = true; const was = sg.textContent; sg.textContent = "Writing…"; busy = true;
+      try { const r = await api(`/api/recordings/${enc(d.id)}/title/suggest`, jsonOpts("POST", {}));
+        inp.value = r.title; inp.focus(); inp.select(); }
+      catch (err) { toast(err.message); inp.focus(); }
+      busy = false; sg.disabled = false; sg.textContent = was;
+    };
+    inp.onblur = () => setTimeout(() => { if (!done && !busy && document.activeElement !== inp) finish(inp.value); }, 120);
   };
   btn.onclick = start; h.querySelector(".t").onclick = start;
 };
@@ -1238,7 +1247,13 @@ PF.renderSettings = async (me) => {
     ${sw("sAutoSpk", S.auto_speakers, "Name speakers automatically")}<br>
     <label class="field"><span>Write this summary for every new recording</span><select id="sAutoTpl">${templateSelect(T, S.auto_template, "Don't write one (use Pocket's)")}</select></label>
     ${S.gemini_transcription ? sw("sAutoGem", S.auto_gemini, "Make a Gemini transcript for every new recording") : ""}
-    <div class="rowbtns"><button class="btn ghost" id="sSave1">Save</button></div></section>
+    <label class="field"><span>Name uploaded recordings</span><select id="sUpTitles">${[
+      ["auto", "Write a title, like Pocket"],
+      ["generic", "Only for made-up file names"],
+      ["file", "Keep the file name"]].map(([v, l]) => `<option value="${v}"${(S.upload_titles || "auto") === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+    <p class="help" style="margin-top:-4px">Titles are written from what was said, in a few words, the way Pocket does. "Made-up" names are ones like “New Recording 14” or Voice Memos' place-and-time names. A title you type when uploading is always kept, and the file name stays searchable.</p>
+    <div class="rowbtns"><button class="btn ghost" id="sSave1">Save</button>${anyAI ? `<button class="btn ghost" id="sRetitle">Write titles for earlier uploads</button>` : ""}</div>
+    <div id="sRetitleOut"></div></section>
   <section class="sec" data-g="email"><h4>Email &amp; Daily Highlights</h4>
     ${S.smtp_configured ? "" : `<p class="help">An admin needs to add an email server before anything can be emailed.</p>`}
     <label class="field"><span>Your email address</span><input type="text" id="sEmail" value="${esc(S.email)}" placeholder="you@example.com" autocomplete="email"></label>
@@ -1284,7 +1299,17 @@ PF.renderSettings = async (me) => {
   const val = id => $("#" + id), saveS = async (body, ok) => { try { await api("/api/settings", jsonOpts("PUT", body)); toast(ok || "Saved"); await PF.settings(true); } catch (err) { toast(err.message); } };
   for (const [id, k] of [["swR", "swipe_right"], ["swL", "swipe_left"]]) $("#" + id).onchange = async e => {
     await saveS({ [k]: e.target.value }, "Swipe action saved"); PF.swipeCfg[k === "swipe_right" ? "right" : "left"] = e.target.value; };
-  val("sSave1").onclick = () => saveS({ auto_speakers: val("sAutoSpk").checked, auto_template: val("sAutoTpl").value, ...(val("sAutoGem") ? { auto_gemini: val("sAutoGem").checked } : {}) });
+  val("sSave1").onclick = () => saveS({ auto_speakers: val("sAutoSpk").checked, auto_template: val("sAutoTpl").value, upload_titles: val("sUpTitles").value, ...(val("sAutoGem") ? { auto_gemini: val("sAutoGem").checked } : {}) });
+  if (val("sRetitle")) val("sRetitle").onclick = async () => {
+    const b = val("sRetitle"), out = val("sRetitleOut");
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again to rename them";
+      out.innerHTML = `<p class="help">Uploads still named after their file get a title written from what was said. Names you typed or changed are left alone.</p>`; return; }
+    b.disabled = true;
+    try { const r = await PF.job("/api/uploads/retitle", {}, p => out.innerHTML = working(p));
+      out.innerHTML = `<p class="help">${r.renamed ? `Renamed ${r.renamed} upload${r.renamed === 1 ? "" : "s"}.` : "Nothing to rename: every upload already has a title."}</p>`; loadList(); }
+    catch (err) { out.innerHTML = `<p class="help">${esc(err.message)}</p>`; }
+    b.disabled = false; b.dataset.sure = ""; b.textContent = "Write titles for earlier uploads";
+  };
   val("sSave2").onclick = () => saveS({ email: val("sEmail").value.trim(), email_summaries: val("sMailSum").checked, email_template: val("sMailTpl").value,
     highlights_enabled: val("sHl").checked, highlights_email: val("sHlMail").checked, highlights_hour: +val("sHlHour").value, timezone: val("sTz").value });
   if (val("sTest")) val("sTest").onclick = async () => { try { await saveS({ email: val("sEmail").value.trim() }, "Saved"); await api("/api/email/test", jsonOpts("POST", {})); toast("Test email sent"); } catch (err) { val("sErr2").textContent = err.message; } };

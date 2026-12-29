@@ -503,7 +503,7 @@ addEventListener("popstate", () => route(false));
 
 /* ---------------- account & settings */
 let ME = null;
-async function loadMe(){ ME = await api("/api/me"); $("#meBtn").textContent = ME.username.slice(0,2); }
+async function loadMe(){ ME = await api("/api/me"); PF.aiReady = !!ME.ai_available; $("#meBtn").textContent = ME.username.slice(0,2); }
 $("#meBtn").onclick = () => openSettings();
 $("#setClose").onclick = closeSettings;
 $("#scrim").addEventListener("click", e => { if (e.target.id==="scrim") closeSettings(); });

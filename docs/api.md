@@ -44,6 +44,8 @@ GET /api/jobs/{id}
 | GET | `/api/recordings/{id}` | One recording: details, transcript, summary, speakers |
 | GET | `/api/recordings/{id}/audio` | The audio, with range support for seeking |
 | PUT | `/api/recordings/{id}/title` | `{"title": "…"}`; an empty title goes back to the original |
+| POST | `/api/recordings/{id}/title/suggest` | A Pocket-style title from the transcript, `{"title": "…"}`. Nothing is saved. |
+| POST | `/api/uploads/retitle` | Write titles for uploads still named after their file (job; result `{renamed, checked}`) |
 | POST | `/api/recordings/{id}/sync` | Download it again from Pocket |
 | POST | `/api/recordings/{id}/gemini` | Make a Gemini transcript (job) |
 | POST | `/api/recordings/{id}/transcribe` | Retry transcribing an upload |

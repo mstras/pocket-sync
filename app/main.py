@@ -470,7 +470,7 @@ def index_folder(uid: int, folder: Path):
         "_sha256": rec.get("sha256"),
         "preview": next((l.strip() for l in summary.splitlines()[1:] if l.strip() and not l.startswith("#")),
                         segs[0]["text"] if segs else ""),
-        "_search": " ".join([mine or "", original, summary, extra, note, " ".join(speakers),
+        "_search": " ".join([mine or "", original, rec.get("file_title") or "", summary, extra, note, " ".join(speakers),
                              " ".join(t["name"] for t in merged_tags),
                              " ".join(s["text"] for s in segs)]).lower(),
     }
@@ -722,6 +722,7 @@ async def api_me(request: Request):
     return {**user_public(u), "version": __version__, "webhook_url": f"{base}/webhook",
             "gemini_available": bool(ai.gemini_api_key()),
             "transcription_available": ai.transcription_provider()[0] is not None,
+            "ai_available": ai.available("summaries"),
             "last_poll": poll_status.get(u["id"])}
 
 

@@ -101,7 +101,12 @@ Click the **upload** button (↑) next to sync, or drag one or more audio files 
 - If Gemini is busy it retries and uses your fallback models. If it still fails, the recording shows **Not transcribed yet** with the error and **Try again**.
 - Uploads waiting when the server restarts are picked up again.
 - Sharing the same file twice keeps the first copy.
-- Generic file names like "New Recording 14" or "AUD-20261214-WA0003" get a title written by AI from the transcript; meaningful names are kept. You can [rename](library.md#renaming-a-recording) it any time.
+- **Uploads get a title like Pocket's.** Once transcribed, an upload is named from what was said, in a few words (for example "Kitchen Renovation Timeline and Costs"), instead of its file name. Choose how in **Settings → Summaries → Name uploaded recordings**:
+  - **Write a title, like Pocket** (default).
+  - **Only for made-up file names**: names like "New Recording 14", "AUD-20261214-WA0003", or iPhone Voice Memos' place-and-time names ("Cal Kitchen, Dec 27, 2026 at 4:56 PM", "249 Broad St").
+  - **Keep the file name.**
+
+  A title you type when uploading is always kept, and the file name stays searchable. **Write titles for earlier uploads** on the same page names uploads that still carry their file name, leaving names you typed or changed alone. You can [rename](library.md#renaming-a-recording) any recording, and **✨ Suggest** in the rename box writes a title for you to keep or edit.
 - **The recording keeps its original date**, not the day you shared it. Pocket Library looks, in order, at:
   1. a date sent with the upload (`recorded_at`, see the [API](api.md#uploads));
   2. the date stored in the file: iPhone Voice Memos and most recorder apps (MP4 creation time), WAV broadcast dates, and ID3 or Vorbis date tags;

@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.6.4 — 2026-12-29
+
+### Added
+- **Uploads get a title like Pocket's.** Once an upload is transcribed, it's named from what was said, in a few words (for example "Kitchen Renovation Timeline and Costs"), instead of after its file. Choose how in **Settings → Summaries → Name uploaded recordings**:
+  - **Write a title, like Pocket** (default)
+  - **Only for made-up file names**: now also catches iPhone Voice Memos' place-and-time names, such as "Cal Kitchen, Dec 27, 2026 at 4:56 PM" or "249 Broad St"
+  - **Keep the file name**
+- A title you type when uploading is always kept, and the file name stays searchable.
+- **Write titles for earlier uploads** (Settings → Summaries) names uploads that still carry their file name. Names you typed or changed are left alone.
+- **✨ Suggest** in the rename box writes a Pocket-style title for any recording, Pocket's or uploaded. It fills the box for you to keep or edit; nothing is saved until you tap Save.
+
 ## v1.6.3 — 2026-12-29
 
 ### Changed

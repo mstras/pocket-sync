@@ -97,9 +97,55 @@ GENERIC_WORDS = re.compile(r"\b(new|recording|recordings|rec|record|voice|memo|m
                            r"track|file|untitled|note|notes|vn|at|am|pm)\b", re.I)
 
 
+_STAMP = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}\b"
+                    r"|\b\d{1,2}:\d{2}(:\d{2})?\s*(am|pm)\b", re.I)
+_ADDRESS = re.compile(r"^\d+[a-z]?\s+[\w .'-]+\b(st|street|ave|avenue|rd|road|blvd|ln|lane|dr|drive|ct|court|pl|place|"
+                      r"way|ter|terrace|pkwy|hwy|cir|sq)\.?$", re.I)
+
+
 def generic_name(title: str) -> bool:
-    """'New Recording 14', 'WhatsApp Ptt 2026-12-14 at 10.02.11', 'AUD-20261214-WA0003' → True."""
-    return not GENERIC_WORDS.sub(" ", re.sub(r"[\d\W_]+", " ", title)).strip()
+    """A name the recorder made up rather than a person:
+    'New Recording 14', 'WhatsApp Ptt 2026-12-14 at 10.02.11', 'AUD-20261214-WA0003', and iPhone Voice Memos'
+    place-and-time names such as 'Cal Kitchen, Dec 27, 2026 at 4:56 PM' or '249 Broad St'."""
+    t = (title or "").strip()
+    if _STAMP.search(t) or _ADDRESS.match(t):
+        return True
+    return not GENERIC_WORDS.sub(" ", re.sub(r"[\d\W_]+", " ", t)).strip()
+
+
+TITLE_MODES = ("auto", "generic", "file")   # Settings → Summaries → "Name uploaded recordings"
+
+
+def wants_ai_title(uid: int, file_title: str) -> bool:
+    try:
+        from .features import user_settings
+        mode = user_settings(uid).get("upload_titles") or "auto"
+    except Exception:
+        mode = "auto"
+    return mode == "auto" or (mode == "generic" and generic_name(file_title))
+
+
+TITLE_PROMPT = """Write a title for this recording, the way the Pocket recorder app titles recordings.
+
+Rules:
+- 3 to 7 words, Title Case, no quotes, no trailing punctuation.
+- Name the main topic and, if it matters, its purpose, e.g. "Quarterly Budget Review", "Kitchen Renovation Timeline
+  and Costs", "Vendor Contract Renewal Terms", "Weekend Plans with Family".
+- Use names of companies, projects or places that are clearly central. Only use a person's name if the conversation
+  is mainly about or with them.
+- No dates, times, "Recording", "Meeting about", "Discussion of" or "Conversation".
+- Answer with the title only.
+
+Transcript:
+"""
+
+
+async def ai_title(text: str) -> str:
+    from . import ai
+    out = await ai.generate("summaries", TITLE_PROMPT + (text or "")[:8000])
+    line = next((l for l in (out or "").strip().splitlines() if l.strip()), "")
+    line = re.sub(r"^(title\s*:\s*)", "", re.sub(r"[*_#`\"“”]+", "", line).strip(), flags=re.I).strip(" .'")
+    return " ".join(line.split()[:10])[:90]
 
 
 def duration_of(path: Path) -> float:
@@ -370,12 +416,9 @@ async def transcribe(uid: int, rec_id: str, force: bool = False):
         write_text(folder / "transcript.md", render_transcript(rec))
         if rec.get("title_auto") and ai.available("summaries"):
             try:
-                title = await ai.generate("summaries", "Write a short, specific title (max 8 words, no quotes, no "
-                                          "date) for this recording based on its transcript:\n\n" + text[:6000])
-                title = re.sub(r"[*_#`\"]+", "", (title or "").strip().splitlines()[0]).strip(" .'")
-                title = " ".join(title.split()[:10])[:90]
+                title = await ai_title(text)
                 if title:
-                    rec["title"], rec["title_auto"] = title, False
+                    rec["title"], rec["title_auto"], rec["title_source"] = title, False, "ai"
                     save_rec(folder, rec)
                     new = folder_for(folder.parent.parent, rec)
                     if new != folder and not new.exists():
@@ -492,7 +535,8 @@ async def save_upload(u: dict, form, request: Request) -> dict:
     modified_ms = str(form.get("file_modified") or "").strip()
     tz = _user_tz(u["id"])
     rec = {"id": rec_id, "source": "upload", "title": title or clean_title(name),
-           "title_auto": not title and generic_name(clean_title(name)),
+           "title_auto": not title and wants_ai_title(u["id"], clean_title(name)),
+           "file_title": clean_title(name), "title_source": "you" if title else "file",
            "original_filename": name, "recording_at": now(), "created_at": now(), "updated_at": now(),
            "duration": 0, "language": None, "tags": [TAG], "transcript": {"segments": []}, "summarizations": None,
            "transcription": {"status": "pending", "error": None, "updated_at": now()}}
@@ -545,6 +589,81 @@ async def save_upload(u: dict, form, request: Request) -> dict:
     return {"ok": True, "id": rec_id, "title": rec["title"], "status": "pending", "url": f"{base}/#{rec_id}",
             "recording_at": rec["recording_at"], "date_source": rec["date_source"],
             "message": f"Uploaded “{rec['title']}”.{dated} It'll be transcribed in a minute or two."}
+
+
+def transcript_text(folder: Path, rec: dict) -> str:
+    segs = (rec.get("transcript") or {}).get("segments") or []
+    if segs:
+        return "\n".join(f"{s.get('speaker') or ''}: {s.get('text') or ''}" for s in segs)
+    for n in ("transcript.md", "transcript.gemini.md", "summary.md"):
+        if (folder / n).exists():
+            return (folder / n).read_text(encoding="utf-8")
+    return ""
+
+
+@router.post("/api/recordings/{rec_id}/title/suggest")
+async def api_suggest_title(request: Request, rec_id: str):
+    """A Pocket-style title from the transcript. Nothing is saved: the rename box fills it in for you to keep or edit."""
+    u = require_user(request)
+    e = entry_or_404(u, rec_id)
+    from . import ai
+    if not ai.available("summaries"):
+        raise HTTPException(400, "AI isn't set up. An admin can add it in Settings → AI.")
+    folder = Path(e["_folder"])
+    text = transcript_text(folder, read_rec(folder))
+    if not text.strip():
+        raise HTTPException(400, "There's no transcript yet to write a title from.")
+    title = await ai_title(text)
+    if not title:
+        raise HTTPException(502, "The AI didn't suggest a title. Try again.")
+    return {"title": title}
+
+
+@router.post("/api/uploads/retitle")
+async def api_retitle_uploads(request: Request):
+    """Write Pocket-style titles for earlier uploads that are still named after their file. Names you typed or
+    renamed are left alone."""
+    u = require_user(request)
+    from . import ai
+    from .features import start_job
+    from .main import custom_title
+    if not ai.available("summaries"):
+        raise HTTPException(400, "AI isn't set up. An admin can add it in Settings → AI.")
+
+    async def run(job):
+        todo = []
+        for (uid, rid), e in list(INDEX.items()):
+            if uid != u["id"] or not is_upload(rid) or custom_title(uid, rid):
+                continue
+            folder = Path(e["_folder"])
+            try:
+                rec = read_rec(folder)
+            except Exception:
+                continue
+            src = rec.get("title_source")
+            from_file = src == "file" or (src is None and rec.get("title") == clean_title(rec.get("original_filename") or ""))
+            if from_file and (rec.get("transcript") or {}).get("segments"):
+                todo.append((rid, folder, rec))
+        done = 0
+        for i, (rid, folder, rec) in enumerate(todo, 1):
+            job["progress"] = f"Naming {i} of {len(todo)}…"
+            try:
+                title = await ai_title(transcript_text(folder, rec))
+            except Exception as ex:
+                log.info("retitle %s skipped: %s", rid, ex)
+                continue
+            if not title:
+                continue
+            rec = read_rec(folder)
+            rec.setdefault("file_title", rec.get("title"))
+            rec["title"], rec["title_auto"], rec["title_source"] = title, False, "ai"
+            save_rec(folder, rec)
+            index_folder(u["id"], folder)
+            done += 1
+        log.info("[%s] titled %s earlier uploads", u["username"], done)
+        return {"renamed": done, "checked": len(todo)}
+
+    return start_job(u["id"], "retitle", run)
 
 
 @router.post("/api/recordings/{rec_id}/transcribe")

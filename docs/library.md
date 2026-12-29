@@ -63,6 +63,7 @@ Tap the title, or the pencil (✎) next to it, and type a new name. **Save**, **
 - Your name is stored separately from Pocket's, so a sync or **Re-sync** never overwrites it.
 - It's used everywhere: the list, search, Trash, share links, emails, exports and the Claude connector. Searching for the original name still finds it.
 - To undo, tap the title and choose **Use Pocket's name** (or **Use the original name** for uploads).
+- **✨ Suggest** writes a title from what was said, Pocket-style. It fills the box; nothing is saved until you tap **Save**.
 
 ## Select mode: acting on several recordings
 
