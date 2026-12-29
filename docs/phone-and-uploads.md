@@ -102,7 +102,14 @@ Click the **upload** button (↑) next to sync, or drag one or more audio files 
 - Uploads waiting when the server restarts are picked up again.
 - Sharing the same file twice keeps the first copy.
 - Generic file names like "New Recording 14" or "AUD-20261214-WA0003" get a title written by AI from the transcript; meaningful names are kept. You can [rename](library.md#renaming-a-recording) it any time.
-- The recording's date is the time of upload, unless the upload sends a `recorded_at` time (see the [API](api.md#uploads)).
+- **The recording keeps its original date**, not the day you shared it. Pocket Library looks, in order, at:
+  1. a date sent with the upload (`recorded_at`, see the [API](api.md#uploads));
+  2. the date stored in the file: iPhone Voice Memos and most recorder apps (MP4 creation time), WAV broadcast dates, and ID3 or Vorbis date tags;
+  3. a date in the file name, such as `WhatsApp Ptt 2026-12-14 at 10.02.11`, `AUD-20261214-WA0003` or `Recording_20261214_100211`, read in your time zone;
+  4. the file's last-modified time, for files uploaded from a computer;
+  5. otherwise, the time of upload.
+
+  The upload message says when a date was taken from the file. Uploads made before 1.6.3 were re-dated the same way once, when you updated.
 - Supported: m4a, mp4, m4b, mp3, wav, ogg, oga, opus, flac, aac, aiff, webm, 3gp and amr. Maximum 500 MB (`UPLOAD_MAX_MB`).
 
 For problems, see [Troubleshooting → Phone uploads](troubleshooting.md#phone-uploads).

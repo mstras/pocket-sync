@@ -18,7 +18,7 @@ import os
 import re
 import secrets
 import shutil
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile
@@ -147,6 +147,147 @@ def save_rec(folder: Path, rec: dict):
     write_text(folder / "recording.json", json.dumps(rec, indent=2, ensure_ascii=False))
 
 
+# ---------------------------------------------------------------- recording date
+# An uploaded file should keep the date it was recorded, not the day it was shared. In order of trust:
+# a date sent with the upload, the file's own metadata, a date in the file name, the file's modified time
+# (sent by the browser), and only then the time of upload.
+_FNAME_DATE = re.compile(
+    r"(?<!\d)(20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])"
+    r"(?:(?:[ _T-]|\s+at\s+)([01]\d|2[0-3])[-_.:h]?([0-5]\d)(?:[-_.:m]?([0-5]\d))?)?(?!\d)", re.I)
+_META_KEYS = ("com.apple.quicktime.creationdate", "creation_time", "date", "origination_date", "tdrc",
+              "recording_date", "year")
+
+
+def _sane(dt: datetime) -> datetime | None:
+    dt = dt.astimezone(timezone.utc)
+    if datetime(2000, 1, 1, tzinfo=timezone.utc) <= dt <= datetime.now(timezone.utc) + timedelta(days=1):
+        return dt
+    return None
+
+
+def parse_when(text: str, tz) -> datetime | None:
+    """'2026-12-14T15:02:11.000000Z', '2026-12-14T10:02:11-0500', '2026-12-14 10:02', '2026:12:14 10:02:11',
+    '2026-12-14'. Times without a zone are in the user's time zone. A bare year (a song's release year) is ignored."""
+    t = (text or "").strip()
+    m = re.match(r"^(\d{4})[-:/.](\d{2})[-:/.](\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*"
+                 r"(Z|[+-]\d{2}:?\d{2})?)?$", t)
+    if not m:
+        return None
+    y, mo, d, hh, mi, ss, zone = m.groups()
+    try:
+        dt = datetime(int(y), int(mo), int(d), int(hh or 12), int(mi or 0), int(ss or 0))
+    except ValueError:
+        return None
+    if zone:
+        z = 0 if zone == "Z" else (1 if zone[0] == "+" else -1) * (int(zone[1:3]) * 60 + int(zone[-2:]))
+        dt = dt.replace(tzinfo=timezone(timedelta(minutes=z)))
+    else:
+        dt = dt.replace(tzinfo=tz)
+    return _sane(dt)
+
+
+def metadata_date(path: Path, tz) -> datetime | None:
+    """Recording time stored in the file: iPhone Voice Memos and most recorders (MP4 creation time), Apple's
+    QuickTime creation date, WAV broadcast 'origination' date, ID3 and Vorbis DATE tags."""
+    tags: dict[str, str] = {}
+    try:
+        import av
+        with av.open(str(path)) as c:
+            for md in [c.metadata] + [s.metadata for s in c.streams]:
+                for k, v in (md or {}).items():
+                    tags.setdefault(k.lower(), str(v))
+    except Exception:
+        pass
+    try:
+        import mutagen
+        f = mutagen.File(str(path))
+        for k, v in (getattr(f, "tags", None) or {}).items():
+            k = str(k).lower().lstrip("©").split(":")[0]
+            v = v[0] if isinstance(v, list) and v else getattr(v, "text", [v])[0] if hasattr(v, "text") else v
+            tags.setdefault({"day": "date"}.get(k, k), str(v))
+    except Exception:
+        pass
+    if "origination_date" in tags and tags.get("origination_time"):
+        tags["origination_date"] = f"{tags['origination_date']} {tags['origination_time'].replace('-', ':')}"
+    for k in _META_KEYS:
+        if k in tags and (dt := parse_when(tags[k].replace("/", "-"), tz)):
+            return dt
+    return None
+
+
+def filename_date(name: str, tz) -> datetime | None:
+    """'WhatsApp Ptt 2026-12-14 at 10.02.11', 'AUD-20261214-WA0003', 'Recording_20261214_100211',
+    '2026-12-14 10-02-11.m4a'. Read as the user's local time."""
+    m = _FNAME_DATE.search(Path(name or "").stem)
+    if not m:
+        return None
+    y, mo, d, hh, mi, ss = m.groups()
+    try:
+        dt = datetime(int(y), int(mo), int(d), int(hh or 12), int(mi or 0), int(ss or 0), tzinfo=tz)
+    except ValueError:
+        return None
+    return _sane(dt)
+
+
+def recording_date(path: Path, name: str, tz, sent: str = "", modified_ms: str = "") -> tuple[str, str]:
+    """(UTC ISO time, where it came from)."""
+    if sent:
+        try:
+            dt = datetime.fromisoformat(sent.replace("Z", "+00:00"))
+            if (dt := _sane(dt if dt.tzinfo else dt.replace(tzinfo=tz))):
+                return dt.isoformat(), "sent"
+        except ValueError:
+            pass
+    if (dt := metadata_date(path, tz)):
+        return dt.isoformat(), "metadata"
+    if (dt := filename_date(name, tz)):
+        return dt.isoformat(), "filename"
+    try:
+        ms = int(float(modified_ms))
+        if ms and (dt := _sane(datetime.fromtimestamp(ms / 1000, timezone.utc))) \
+                and dt < datetime.now(timezone.utc) - timedelta(minutes=2):
+            return dt.isoformat(), "modified"
+    except (TypeError, ValueError, OverflowError, OSError):
+        pass
+    return now(), "upload"
+
+
+def _user_tz(uid: int):
+    from zoneinfo import ZoneInfo
+    try:
+        from .features import user_settings
+        return ZoneInfo(user_settings(uid)["timezone"])
+    except Exception:
+        return timezone.utc
+
+
+def backfill_dates():
+    """Once, for uploads made before 1.6.3: take the date from the stored file or its original name."""
+    for (uid, rec_id), e in list(INDEX.items()):
+        if not is_upload(rec_id) or not e.get("_folder"):
+            continue
+        folder = Path(e["_folder"])
+        try:
+            rec = read_rec(folder)
+        except Exception:
+            continue
+        if rec.get("date_source"):
+            continue
+        tz = _user_tz(uid)
+        audio = next((p for p in folder.glob("audio.*") if not p.name.endswith(".part")), None)
+        when, source = None, "upload"
+        if audio and (dt := metadata_date(audio, tz)):
+            when, source = dt.isoformat(), "metadata"
+        elif (dt := filename_date(rec.get("original_filename") or "", tz)):
+            when, source = dt.isoformat(), "filename"
+        if when:
+            log.info("[%s] dated %s from its %s: %s", uid, rec_id, source, when)
+            rec["recording_at"] = when
+        rec["date_source"] = source
+        save_rec(folder, rec)
+        index_folder(uid, folder)
+
+
 def set_status(uid: int, folder: Path, **status):
     rec = read_rec(folder)
     rec["transcription"] = {**(rec.get("transcription") or {}), **status, "updated_at": now()}
@@ -262,6 +403,10 @@ async def transcribe(uid: int, rec_id: str, force: bool = False):
 
 def resume_pending():
     """On start-up, pick up uploads that were waiting or mid-transcription when the server stopped."""
+    try:
+        backfill_dates()
+    except Exception as ex:
+        log.warning("dating earlier uploads failed: %s", ex)
     for (uid, rec_id), e in list(INDEX.items()):
         if is_upload(rec_id) and e.get("transcription") in ("pending", "running"):
             spawn(transcribe(uid, rec_id))
@@ -343,15 +488,12 @@ async def save_upload(u: dict, form, request: Request) -> dict:
                                  "ogg, opus, flac, aac or webm audio.")
     rec_id = PREFIX + secrets.token_hex(6)
     title = (str(form.get("title") or "").strip()[:120]) or None
-    recorded = str(form.get("recorded_at") or "").strip()
-    try:
-        recorded = datetime.fromisoformat(recorded.replace("Z", "+00:00")).astimezone(timezone.utc).isoformat() \
-            if recorded else now()
-    except ValueError:
-        recorded = now()
+    sent_date = str(form.get("recorded_at") or "").strip()
+    modified_ms = str(form.get("file_modified") or "").strip()
+    tz = _user_tz(u["id"])
     rec = {"id": rec_id, "source": "upload", "title": title or clean_title(name),
            "title_auto": not title and generic_name(clean_title(name)),
-           "original_filename": name, "recording_at": recorded, "created_at": now(), "updated_at": now(),
+           "original_filename": name, "recording_at": now(), "created_at": now(), "updated_at": now(),
            "duration": 0, "language": None, "tags": [TAG], "transcript": {"segments": []}, "summarizations": None,
            "transcription": {"status": "pending", "error": None, "updated_at": now()}}
     folder = folder_for(rec_root(u), rec)
@@ -378,6 +520,15 @@ async def save_upload(u: dict, form, request: Request) -> dict:
         return {"ok": True, "id": dup["id"], "title": dup["title"], "duplicate": True,
                 "status": dup.get("transcription") or "done", "message": f"Already uploaded as “{dup['title']}”."}
     rec["sha256"] = digest
+    # Read the date before compressing: transcoding drops the file's metadata.
+    rec["recording_at"], rec["date_source"] = await asyncio.to_thread(
+        recording_date, dest, name, tz, sent_date, modified_ms)
+    if not rec["recording_at"].startswith(now()[:10]):  # keep the folder name in step with the date
+        new_folder = folder_for(rec_root(u), rec)
+        if new_folder != folder and not new_folder.exists():
+            new_folder.parent.mkdir(parents=True, exist_ok=True)
+            folder.rename(new_folder)
+            folder, dest = new_folder, new_folder / dest.name
     dest = await asyncio.to_thread(compress_audio_sync, dest)
     rec["duration"] = int(duration_of(dest))
     save_rec(folder, rec)
@@ -387,8 +538,13 @@ async def save_upload(u: dict, form, request: Request) -> dict:
     spawn(transcribe(u["id"], rec_id))
     from .delivery import public_url
     base = public_url() or str(request.base_url).rstrip("/")
+    dated = ""
+    if rec["date_source"] in ("metadata", "filename", "modified"):
+        local = datetime.fromisoformat(rec["recording_at"]).astimezone(tz)
+        dated = f" Dated {local.strftime('%b %-d, %Y %-I:%M %p')} from the file."
     return {"ok": True, "id": rec_id, "title": rec["title"], "status": "pending", "url": f"{base}/#{rec_id}",
-            "message": f"Uploaded “{rec['title']}”. It'll be transcribed in a minute or two."}
+            "recording_at": rec["recording_at"], "date_source": rec["date_source"],
+            "message": f"Uploaded “{rec['title']}”.{dated} It'll be transcribed in a minute or two."}
 
 
 @router.post("/api/recordings/{rec_id}/transcribe")

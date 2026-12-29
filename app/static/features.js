@@ -541,6 +541,7 @@ PF.openRecorder = async () => {
       const title = $("#recTitleIn").value.trim();
       const fname = (title || `Voice memo ${new Date().toISOString().slice(0, 16).replace("T", " ")}`) + ext;
       const fd = new FormData(); fd.append("file", blob, fname);
+      fd.append("recorded_at", PF.recStarted || new Date().toISOString());
       if (title) fd.append("title", title);
       cleanup();
       toast("Uploading recording…");
@@ -551,7 +552,7 @@ PF.openRecorder = async () => {
         toast(`Saved “${j.title}”. Transcribing now.`); await loadList(); PF.view = "library"; openRec(j.id, true);
       } catch (err) { toast(err.message); }
     };
-    mr.start(1000);
+    PF.recStarted = new Date().toISOString(); mr.start(1000);
     timer = setInterval(tick, 1000);
     $("#recDot").style.display = "inline-block";
     $("#recHint").textContent = "Recording…";
@@ -713,6 +714,7 @@ PF.upload = async (files) => {
   for (const f of files) {
     toast(`Uploading “${f.name}”…`);
     const fd = new FormData(); fd.append("file", f, f.name);
+    if (f.lastModified) fd.append("file_modified", String(f.lastModified));
     try {
       const r = await fetch("/api/upload", { method: "POST", body: fd, headers: { "X-Pocket-Upload": "1" } });
       const j = await r.json().catch(() => ({}));

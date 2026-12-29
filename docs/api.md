@@ -57,7 +57,8 @@ GET /api/jobs/{id}
 |---|---|
 | `file` | The audio file (required) |
 | `title` | Optional name; otherwise the file name, or an AI title for generic names |
-| `recorded_at` | Optional ISO time, for example `2026-12-14T10:02:00Z`; otherwise now |
+| `recorded_at` | Optional ISO time, for example `2026-12-14T10:02:00Z`. Without it, the date comes from the file's metadata, then its name, then `file_modified`, then now. |
+| `file_modified` | Optional: the file's last-modified time in milliseconds since 1970 (the browser's `File.lastModified`) |
 
 Authenticate with an upload token, or with the session cookie plus the header `X-Pocket-Upload: 1`.
 
@@ -65,6 +66,7 @@ Authenticate with an upload token, or with the session cookie plus the header `X
 curl -H "Authorization: Bearer psk_…" -F "file=@memo.m4a" -F "title=Call with Acme" \
   $BASE/api/upload
 → {"ok": true, "id": "upl_…", "title": "…", "status": "pending", "url": "https://pocket.example.com/#upl_…",
+   "recording_at": "2026-12-14T15:02:11+00:00", "date_source": "metadata" | "filename" | "modified" | "sent" | "upload",
    "message": "Uploaded “…”. It'll be transcribed in a minute or two."}
 ```
 

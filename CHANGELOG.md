@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.6.3 — 2026-12-29
+
+### Changed
+- **Uploads keep their original recording date.** A recording shared from your phone or uploaded from your computer was dated the day you uploaded it. Now Pocket Library uses, in order:
+  1. a date sent with the upload (`recorded_at`);
+  2. the date stored in the file: iPhone Voice Memos and most recorder apps (MP4 creation time), WAV broadcast dates, ID3 and Vorbis date tags;
+  3. a date in the file name, such as `WhatsApp Ptt 2026-12-14 at 10.02.11`, `AUD-20261214-WA0003` or `Recording_20261214_100211`, read in your time zone;
+  4. the file's last-modified time, for files uploaded from a computer;
+  5. otherwise, the time of upload.
+- The upload message, including the iPhone Shortcut's notification, says when the date came from the file, for example "Dated Nov 3, 2026 9:25 AM from the file."
+- **Earlier uploads are re-dated once** when you update, from their stored audio or original file name. Uploads with no date in them are left as they are.
+- Recordings made with the in-browser recorder are dated when you pressed record, not when the upload finished.
+- The API returns `recording_at` and `date_source` for each upload, and accepts an optional `file_modified`.
+
 ## v1.6.2 — 2026-12-27
 
 ### Fixed
