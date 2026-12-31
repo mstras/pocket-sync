@@ -403,6 +403,9 @@ async def transcribe(uid: int, rec_id: str, force: bool = False):
     try:
         set_status(uid, folder, status="running", error=None)
         text = await asyncio.to_thread(transcribe_audio_sync, audio, prov, cfg, MIME.get(audio.suffix.lower()))
+        from .render import garbled, normalize_transcript
+        if garbled(text):
+            text = normalize_transcript(text) or text
         rec = read_rec(folder)
         segs = segments_from_markdown(text, float(rec.get("duration") or 0))
         if not segs:
@@ -412,6 +415,7 @@ async def transcribe(uid: int, rec_id: str, force: bool = False):
         model_used = cfg["gemini_model"] if prov == "gemini" else (cfg.get("openai_transcribe_model") or "whisper-1")
         rec["transcript"] = {"segments": segs, "source": prov, "model": model_used}
         rec["transcription"] = {"status": "done", "error": None, "updated_at": now()}
+        rec["transcript_check"] = 2
         save_rec(folder, rec)
         write_text(folder / "transcript.md", render_transcript(rec))
         if rec.get("title_auto") and ai.available("summaries"):
@@ -444,8 +448,42 @@ async def transcribe(uid: int, rec_id: str, force: bool = False):
         _running.discard(key)
 
 
+def stored_transcript_garbled(rec: dict) -> bool:
+    from .render import garbled
+    segs = (rec.get("transcript") or {}).get("segments") or []
+    return bool(segs) and garbled("\n\n".join(str(s.get("text") or "") for s in segs))
+
+
+def repair_garbled() -> list[tuple[int, str]]:
+    """Once, after updating: find uploads whose transcript came back as a list, notes or the model's own reasoning,
+    and transcribe them again. Speaker names you set are kept where the labels still match."""
+    todo = []
+    for (uid, rec_id), e in list(INDEX.items()):
+        if not is_upload(rec_id) or not e.get("_folder"):
+            continue
+        folder = Path(e["_folder"])
+        try:
+            rec = read_rec(folder)
+        except Exception:
+            continue
+        if rec.get("transcript_check", 0) >= 2:
+            continue
+        bad = stored_transcript_garbled(rec)
+        rec["transcript_check"] = 2
+        save_rec(folder, rec)
+        if bad:
+            log.info("[%s] %s: transcript came back garbled; transcribing it again", uid, rec_id)
+            todo.append((uid, rec_id))
+    return todo
+
+
 def resume_pending():
     """On start-up, pick up uploads that were waiting or mid-transcription when the server stopped."""
+    try:
+        for uid, rec_id in repair_garbled():
+            spawn(transcribe(uid, rec_id, force=True))
+    except Exception as ex:
+        log.warning("checking transcripts failed: %s", ex)
     try:
         backfill_dates()
     except Exception as ex:

@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.6.5 — 2026-12-30
+
+### Fixed
+- **Garbled Gemini transcripts.** Some uploads came back as one long block under a single speaker, for example `- Speaker 1: "…" - Speaker 2: "…"`, sometimes with Gemini's own notes in it ("en-US Female (Speaker 1)", "Long silence / rustling") or even its working ("The user wants a verbatim transcription… Audio timeline…").
+  - Gemini is now asked for structured output: a list of turns, each with a speaker, a start time and what was said. It can't come back as notes or a list.
+  - If an answer is still unusable, it asks once more. As a last resort it cleans up the answer: turns that were run together are split, and notes and commentary are dropped.
+  - Very long recordings that hit Gemini's output limit keep every complete turn instead of failing.
+  - The same fix applies to **Gemini transcript** on Pocket recordings. Use **Re-run Gemini** on any that came out wrong.
+- **Uploads that already came back garbled are transcribed again automatically** once, when you update. Speaker names you set are kept where the labels still match.
+
 ## v1.6.4 — 2026-12-29
 
 ### Added

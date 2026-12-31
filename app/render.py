@@ -6,6 +6,7 @@ import re
 import time
 from pathlib import Path
 
+import logging
 import httpx
 
 
@@ -96,6 +97,8 @@ def find_audio(folder: Path) -> Path | None:
 
 
 # ---------------------------------------------------------------- audio transcription
+log = logging.getLogger("pocket-sync")
+
 GEMINI_PROMPT = (
     "Transcribe this audio recording verbatim in its original language. "
     "Identify distinct speakers as Speaker 1, Speaker 2, etc. (use real names only if they are "
@@ -105,10 +108,119 @@ GEMINI_PROMPT = (
 )
 
 
+# Gemini sometimes ignores a plain-text format: it answers with a bulleted list ('- Speaker 1: "…"'), adds notes
+# ("en-US Female (Speaker 1)", "Long silence / rustling"), or even writes out its own working ("The user wants a
+# verbatim transcription… Audio timeline: 00:00 - 00:20"). Asking for JSON that must match a schema stops all of that.
+GEMINI_JSON_PROMPT = (
+    "Transcribe this audio recording word for word, in its original language. "
+    "Return one item per speaker turn, in order, covering the whole recording. "
+    "speaker: 'Speaker 1', 'Speaker 2', … (a real name only if it is clearly stated in the audio). "
+    "start: when the turn starts, as MM:SS or HH:MM:SS. text: exactly what was said in that turn. "
+    "Do not summarize, translate, describe voices or sounds, or add notes or commentary. "
+    "Mark unintelligible words as [inaudible]."
+)
+GEMINI_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {"turns": {"type": "ARRAY", "items": {
+        "type": "OBJECT",
+        "properties": {"speaker": {"type": "STRING"}, "start": {"type": "STRING"}, "text": {"type": "STRING"}},
+        "required": ["speaker", "start", "text"]}}},
+    "required": ["turns"],
+}
+
+
+def _json_turns(raw: str) -> list[dict]:
+    """Parse the JSON answer. A very long recording can hit the output limit mid-way: keep every complete turn."""
+    raw = (raw or "").strip()
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        cut = raw.rfind("},")
+        try:
+            data = json.loads(raw[:cut + 1] + "]}") if cut > 0 else {}
+        except ValueError:
+            data = {}
+    turns = data.get("turns") if isinstance(data, dict) else data if isinstance(data, list) else []
+    return [t for t in (turns or []) if isinstance(t, dict) and str(t.get("text") or "").strip()]
+
+
+def _norm_ts(v) -> str:
+    s = str(v or "0").strip().strip("[]")
+    if re.fullmatch(r"\d+(\.\d+)?", s):
+        return fmt_ts(float(s))
+    parts = [int(float(p)) for p in re.findall(r"\d+(?:\.\d+)?", s)[:3]] or [0]
+    while len(parts) < 3:
+        parts.insert(0, 0)
+    return f"{parts[0]:02d}:{parts[1]:02d}:{parts[2]:02d}"
+
+
+def turns_to_markdown(turns: list[dict]) -> str:
+    out = []
+    for t in turns:
+        spk = re.sub(r"[*\[\]]", "", str(t.get("speaker") or "Speaker 1")).strip() or "Speaker 1"
+        out.append(f"**{spk}** [{_norm_ts(t.get('start'))}]\n{str(t['text']).strip()}")
+    return "\n\n".join(out) + "\n" if out else ""
+
+
+_LEAK = re.compile(r"the user wants|verbatim transcription|audio timeline|let'?s listen|transcribe this audio|"
+                   r"\ben-[A-Z]{2}\s+(fe)?male\b|\(speaker \d+\s*-\s*mentions", re.I)
+_INLINE_SPK = re.compile(r"(?:^|\s)-?\s*\**(Speaker \d+)\**\s*:\s*", re.I)
+_ALT_LINE = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?:\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?\s*[-–]?\s*)?\**([A-Z][\w .'-]{0,30}?)\**"
+    r"\s*(?:\[?\(?(\d{1,2}:\d{2}(?::\d{2})?)\)?\]?)?\s*:\**\s+(.+)$")
+
+
+def garbled(md: str) -> bool:
+    """True for transcripts that came back as notes, a list or the model's own reasoning instead of speaker turns."""
+    if _LEAK.search(md or ""):
+        return True
+    return any(len(_INLINE_SPK.findall(p)) >= 3 for p in re.split(r"\n\s*\n", md or ""))
+
+
+def normalize_transcript(text: str) -> str:
+    """Rewrite other layouts ('- Speaker 1: "…"', '[00:12] Speaker 2: …', 'Speaker 1 (0:12): …', several turns run
+    together in one paragraph) as '**Speaker N** [HH:MM:SS]' paragraphs. Lines that aren't speech are dropped."""
+    turns, last_ts = [], "0"
+    # Put each "Speaker N:" turn that was run together onto its own line first.
+    text = re.sub(r'(?:\s+-\s+|(?<=[.!?"…])\s+)(?=\**Speaker \d+\**\s*:)', "\n", text or "", flags=re.I)
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or _LEAK.search(line):
+            continue
+        m = re.match(r"^\*\*(.+?)\*\*\s*\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.*)$", line)
+        if m:
+            turns.append({"speaker": m.group(1), "start": m.group(2), "text": m.group(3)})
+            last_ts = m.group(2)
+            continue
+        m = _ALT_LINE.match(line)
+        if m and re.match(r"(speaker \d+|[A-Z][a-z]+( [A-Z][a-z]+)?)$", m.group(2).strip(), re.I):
+            last_ts = m.group(1) or m.group(3) or last_ts
+            turns.append({"speaker": m.group(2).strip(), "start": last_ts, "text": m.group(4)})
+        elif turns and not re.match(r"^[-*•(\[]", line):  # bulleted or bracketed lines are notes, not speech
+            turns[-1]["text"] += " " + line
+    # Split paragraphs that hold several "Speaker N:" turns.
+    out = []
+    for t in turns:
+        parts = _INLINE_SPK.split(" " + t["text"])
+        if len(parts) >= 5:
+            lead = parts[0].strip()
+            if lead:
+                out.append({**t, "text": lead})
+            for spk, said in zip(parts[1::2], parts[2::2]):
+                out.append({"speaker": spk.title(), "start": t["start"], "text": said})
+        else:
+            out.append(t)
+    for t in out:
+        t["text"] = re.sub(r'^\s*"(.*)"\s*-?\s*$', r"\1", t["text"].strip()).strip()
+    return turns_to_markdown([t for t in out if t["text"]])
+
+
 def gemini_transcribe_sync(audio: Path, api_key: str, model: str, fallbacks: list[str] | None = None,
                            mime_type: str | None = None) -> str:
-    """Transcribe with Gemini; retries and falls back to other models when Gemini is overloaded."""
+    """Transcribe with Gemini; retries and falls back to other models when Gemini is overloaded.
+    Always returns '**Speaker N** [HH:MM:SS]' paragraphs."""
     from google import genai
+    from google.genai import types
     from .ai import with_retries_sync
 
     g = genai.Client(api_key=api_key)
@@ -120,9 +232,21 @@ def gemini_transcribe_sync(audio: Path, api_key: str, model: str, fallbacks: lis
                 break
             time.sleep(5)
             f = g.files.get(name=f.name)
+        models = [model] + [x for x in (fallbacks or []) if x != model]
+        jcfg = types.GenerateContentConfig(response_mime_type="application/json", response_schema=GEMINI_SCHEMA,
+                                           max_output_tokens=65536, temperature=0)
+        for attempt in range(2):
+            resp = with_retries_sync(
+                lambda m: g.models.generate_content(model=m, contents=[GEMINI_JSON_PROMPT, f], config=jcfg),
+                models, "Gemini")
+            md = turns_to_markdown(_json_turns(resp.text or ""))
+            if md and not garbled(md):
+                return md
+            log.warning("Gemini returned an unusable transcript (try %s); asking again", attempt + 1)
+        # Last resort: the plain-text format, cleaned up as far as possible.
         resp = with_retries_sync(lambda m: g.models.generate_content(model=m, contents=[GEMINI_PROMPT, f]),
-                                 [model] + [x for x in (fallbacks or []) if x != model], "Gemini")
-        return (resp.text or "").strip() + "\n"
+                                 models, "Gemini")
+        return normalize_transcript((resp.text or "").strip()) or (resp.text or "").strip() + "\n"
     finally:
         try:
             g.files.delete(name=f.name)
